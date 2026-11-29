@@ -34,9 +34,9 @@ $sale = new OpenShipment('24-15238-03470', 'guido_online', '2026-10-20', true, [
 $now = time();
 $stages = ['24-15238-03470' => ['stage' => Stages::SHIPPED, 'at' => $now]];
 
-$html = (new ShippingScreen())->page([$sale], [], 'stefam76', $stages, Stages::SHIPPED, $now, resends: [], lossLots: static fn (): array => [42 => 'Arduino FDC · 2026-10-01 · Rest 3']);
+$html = (new ShippingScreen())->page([$sale], [], 'stefam76', $stages, Stages::SHIPPED, $now, resends: [], stockLots: true);
 $check(str_contains($html, 'name="action" value="taxebay_resend"') && str_contains($html, 'Send this parcel again') && str_contains($html, 'taxmod-dialog-open'), 'a shipped parcel offers «Send again» in the shared dialog');
-$check(str_contains($html, '<option value="42">Arduino FDC · 2026-10-01 · Rest 3</option>') && str_contains($html, 'name="quantity" value="1"'), 'the dialog offers the stock lots and the quantity of the parcel');
+$check(str_contains($html, 'data-taxebay-lots="1"') && ! str_contains($html, 'Rest 3') && str_contains($html, 'name="quantity" value="1"'), 'the dialog fetches the stock lots when it opens and offers the quantity of the parcel');
 $check(str_contains($html, 'value="' . Resends::LOST . '"') && ! str_contains($html, 'taxebay_resend_undo'), 'reasons offered, nothing to take back yet');
 
 $open = (new ShippingScreen())->page([$sale], [], 'stefam76', $stages, Stages::OPEN, $now, resends: []);
