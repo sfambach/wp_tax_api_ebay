@@ -16,14 +16,21 @@
 		var input = document.getElementById(button.getAttribute('data-taxebay-input'));
 		var link = input ? input.value.trim() : '';
 
-		if (!link) {
-			window.alert(taxebayLabel.noLink);
-			return;
-		}
-
 		button.disabled = true;
 
 		try {
+			// A label read since the page was built is matched only on the next view (D-1435): the click asks for it now.
+			if (!link && input) {
+				var match = await fetch(taxebayLabel.match + '&orders=' + encodeURIComponent(button.getAttribute('data-taxebay-orders') || ''), { credentials: 'same-origin' });
+				link = match.ok ? String((await match.json()).link || '') : '';
+				input.value = link;
+			}
+
+			if (!link) {
+				window.alert(taxebayLabel.noLink);
+				return;
+			}
+
 			var response = await fetch(taxebayLabel.fetch + '&url=' + encodeURIComponent(link), { credentials: 'same-origin' });
 
 			if (!response.ok) {

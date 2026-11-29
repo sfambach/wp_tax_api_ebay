@@ -35,6 +35,7 @@ final class ShippingScreen
     public const STAGE = 'taxebay_stage';
     public const LABEL_PDF = 'taxebay_label_pdf';
     public const LABEL_PRINTED = 'taxebay_label_printed';
+    public const LABEL_MATCH = 'taxebay_label_match';
 
     /** A parcel this long in «shipped» without arriving is worth asking after. */
     private const OVERDUE_DAYS = 7;
@@ -264,7 +265,7 @@ final class ShippingScreen
 
         // D-1507: the 62 mm print is the Etiketten module's; without it the button is left out.
         if ($early && $labelled && wp_script_is(Plugin::LABEL62, 'registered')) {
-            $buttons .= '<button type="button" class="button taxmod-square" data-taxebay-link="' . esc_attr(self::reference($ids, $seller)) . '" data-taxebay-input="' . esc_attr($key . '-label') . '" title="' . esc_attr__('Print label 62 mm', 'taxebay') . '" aria-label="' . esc_attr__('Print label 62 mm', 'taxebay') . '">' . self::icon('printer') . '</button> ';
+            $buttons .= '<button type="button" class="button taxmod-square" data-taxebay-link="' . esc_attr(self::reference($ids, $seller)) . '" data-taxebay-input="' . esc_attr($key . '-label') . '" data-taxebay-orders="' . esc_attr($orders) . '" title="' . esc_attr__('Print label 62 mm', 'taxebay') . '" aria-label="' . esc_attr__('Print label 62 mm', 'taxebay') . '">' . self::icon('printer') . '</button> ';
         }
 
         $back = Stages::previous($stage);
