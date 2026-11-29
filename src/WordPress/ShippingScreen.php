@@ -261,7 +261,7 @@ final class ShippingScreen
         $buttons = '';
 
         if ($early) {
-            $buttons .= '<a class="button taxmod-square" target="_blank" href="' . esc_url(self::insertUrl($orders)) . '" title="' . esc_attr__('Print insert', 'taxebay') . '" aria-label="' . esc_attr__('Print insert', 'taxebay') . '">' . self::icon('media-text') . '</a> ';
+            $buttons .= '<a class="button taxmod-square" target="_blank" data-taxebay-insert href="' . esc_url(self::insertUrl($orders)) . '" title="' . esc_attr__('Print insert', 'taxebay') . '" aria-label="' . esc_attr__('Print insert', 'taxebay') . '">' . self::icon('media-text') . '</a> ';
         }
 
         // D-1507: the 62 mm print is the Etiketten module's; without it the button is left out.
@@ -315,7 +315,7 @@ final class ShippingScreen
         $tools = '';
 
         if ($early) {
-            $tools .= '<form method="get" action="' . esc_url(admin_url('admin-post.php')) . '" target="_blank" style="margin-bottom:8px">'
+            $tools .= '<form method="get" action="' . esc_url(admin_url('admin-post.php')) . '" target="_blank" data-taxebay-insert style="margin-bottom:8px">'
                 . '<input type="hidden" name="action" value="' . esc_attr(self::INSERT) . '"><input type="hidden" name="orders" value="' . esc_attr($orders) . '">'
                 . wp_nonce_field(self::INSERT, '_wpnonce', false, false)
                 . ListPage::field(InputKind::Line, 'github', '', ['inputMode' => 'url', 'size' => 30, 'placeholder' => __('GitHub project (optional)', 'taxebay')]) . ' '
@@ -671,6 +671,48 @@ final class ShippingScreen
                 . esc_html($words['project']) . '<br><strong>' . esc_html($project) . '</strong></p>')
             . '<p><small>' . esc_html($words['private']) . '<br>' . esc_html(self::reference($ids, $seller, $words)) . '</small></p>'
             . '<p class="sign">' . esc_html($words['enjoy']) . '<br>SFA</p></div></body></html>';
+    }
+
+    /**
+     * D-1595: the insert's parts for the browser, which draws them as one picture for the print service (assets/insert-picture.js);
+     * the same words and codes as insert(), which stays the print where no workplace printer is set.
+     *
+     * @param non-empty-list<OpenShipment> $parcel
+     * @return array{format: string, width: int, height: int, thanks: string, items: list<string>, docs: string, site: string, site_code: string, project: string, project_text: string, project_code: string, private: string, reference: string, enjoy: string, sign: string, caption: string}
+     */
+    public function insertParts(array $parcel, string $format, string $seller, string $project = ''): array
+    {
+        $ids = array_map(static fn (OpenShipment $sale): string => $sale->orderId, $parcel);
+        $site = home_url('/');
+        $words = InsertText::for($parcel[0]->country);
+        $items = [];
+
+        foreach ($parcel as $sale) {
+            foreach ($sale->items as $item) {
+                $items[] = $item['quantity'] . ' × ' . $item['title'];
+            }
+        }
+
+        $label = $format === Settings::INSERT_LABEL;
+
+        return [
+            'format'       => $label ? 'label' : 'a6',
+            'width'        => $label ? 62 : 105,
+            'height'       => $label ? 100 : 148,
+            'thanks'       => $words['thanks'],
+            'items'        => $items,
+            'docs'         => $words['docs'],
+            'site'         => $site,
+            'site_code'    => (new QRCode(new QROptions(['outputType' => 'svg', 'outputBase64' => true])))->render($site),
+            'project'      => $project,
+            'project_text' => $words['project'],
+            'project_code' => $project === '' ? '' : (new QRCode(new QROptions(['outputType' => 'svg', 'outputBase64' => true])))->render($project),
+            'private'      => $words['private'],
+            'reference'    => self::reference($ids, $seller, $words),
+            'enjoy'        => $words['enjoy'],
+            'sign'         => 'SFA',
+            'caption'      => implode(', ', $ids),
+        ];
     }
 
     /**
