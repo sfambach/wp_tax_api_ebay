@@ -49,7 +49,7 @@ final class Plugin
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;
 
     /** The acts of the shipping page; every other act changes the connection. */
-    private const SHIPPING_ACTS = [ShippingScreen::SHIP, ShippingScreen::RESEND, ShippingScreen::RESEND_TRACKING, ShippingScreen::RESEND_UNDO, ShippingScreen::STAGE, ShippingScreen::LABEL_PDF, ShippingScreen::LABEL_PRINTED, ShippingScreen::LABEL_MATCH, ShippingScreen::INSERT, ShippingScreen::DHL_REFRESH];
+    private const SHIPPING_ACTS = [ShippingScreen::SHIP, ShippingScreen::RESEND, ShippingScreen::RESEND_TRACKING, ShippingScreen::RESEND_UNDO, ShippingScreen::STAGE, ShippingScreen::LABEL_PDF, ShippingScreen::LABEL_PRINTED, ShippingScreen::LABEL_MATCH, ShippingScreen::INSERT, ShippingScreen::DHL_REFRESH, ShippingScreen::LOSS_LOTS];
     public const PAGE       = 'taxebay';
 
     /** The OAuth state of one user's pending consent — it plays the nonce for the return from eBay. */
@@ -131,6 +131,7 @@ final class Plugin
             add_action('admin_post_' . ShippingScreen::RESEND, $plugin->safely($plugin->handleResend(...)));
             add_action('admin_post_' . ShippingScreen::RESEND_TRACKING, $plugin->safely($plugin->handleResendTracking(...)));
             add_action('admin_post_' . ShippingScreen::RESEND_UNDO, $plugin->safely($plugin->handleResendUndo(...)));
+            add_action('admin_post_' . ShippingScreen::LOSS_LOTS, $plugin->safely($plugin->handleLossLots(...)));
         }
     }
 
@@ -367,14 +368,15 @@ final class Plugin
 
             $labels = self::dhlLabels();
             // D-1168: the stock a resend's goods can leave; only on the tabs a resend starts from.
-            // Asked only when a row draws the resend dialog: the stock module reads its whole book for the answer (live check 50: 70 MB at 0 rows).
-            $lossLots = in_array($tab, Resends::FROM, true) && has_filter(self::LOSS_LOTS) ? static fn (): array => (array) apply_filters(self::LOSS_LOTS, []) : null;
+            // Live checks 50/52: the lots come when a resend dialog opens (handleLossLots); the stock module reads its whole book for them.
+            $stockLots = in_array($tab, Resends::FROM, true) && has_filter(self::LOSS_LOTS);
 
-            print (new ShippingScreen())->page($open, $this->takeNotices(), self::seller(), $stages, $tab, time(), $list, $labels, $carrier, is_array($open) ? self::labelsByOrder($open, $labels) : [], $disputes, Settings::resends(), $lossLots);
+            print (new ShippingScreen())->page($open, $this->takeNotices(), self::seller(), $stages, $tab, time(), $list, $labels, $carrier, is_array($open) ? self::labelsByOrder($open, $labels) : [], $disputes, Settings::resends(), $stockLots);
         });
 
         if ($hook !== false) {
             add_action('load-' . $hook, self::enqueueLabelPrint(...));
+            add_action('load-' . $hook, self::enqueueLossLots(...));
         }
     }
 
@@ -418,6 +420,33 @@ final class Plugin
             'printed' => add_query_arg(['action' => ShippingScreen::LABEL_PRINTED, '_wpnonce' => wp_create_nonce(ShippingScreen::LABEL_PRINTED)], admin_url('admin-post.php')),
             'match'   => add_query_arg(['action' => ShippingScreen::LABEL_MATCH, '_wpnonce' => wp_create_nonce(ShippingScreen::LABEL_MATCH)], admin_url('admin-post.php')),
         ]);
+    }
+
+    /** The script that fills the lot choice of «Send again» when its dialog opens. */
+    private static function enqueueLossLots(): void
+    {
+        $main = dirname(__DIR__, 2) . '/wp-tax-api-ebay.php';
+        wp_enqueue_script('taxebay-loss-lots', plugins_url('assets/loss-lots.js', $main), [], self::VERSION, true);
+        wp_localize_script('taxebay-loss-lots', 'taxebayLots', [
+            'url' => add_query_arg(['action' => ShippingScreen::LOSS_LOTS, '_wpnonce' => wp_create_nonce(ShippingScreen::LOSS_LOTS)], admin_url('admin-post.php')),
+        ]);
+    }
+
+    /**
+     * The stock lots a resend's goods can leave (D-1168), as pairs so the stock module's order holds in the browser.
+     * Asked only when a «Send again» dialog opens (live checks 50/52).
+     */
+    public function handleLossLots(): void
+    {
+        $this->guard(ShippingScreen::LOSS_LOTS);
+        $lots = has_filter(self::LOSS_LOTS) ? (array) apply_filters(self::LOSS_LOTS, []) : [];
+        $pairs = [];
+
+        foreach ($lots as $lot => $name) {
+            $pairs[] = [(string) absint($lot), sanitize_text_field((string) $name)];
+        }
+
+        wp_send_json($pairs);
     }
 
     /**
