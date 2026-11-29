@@ -44,7 +44,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.88';
+    public const VERSION    = '0.0.89';
     /** The eBay connection is set up in the configuration (D-1585); the shipping page and its acts are shipping. */
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;
 
@@ -367,7 +367,8 @@ final class Plugin
 
             $labels = self::dhlLabels();
             // D-1168: the stock a resend's goods can leave; only on the tabs a resend starts from.
-            $lossLots = in_array($tab, Resends::FROM, true) && has_filter(self::LOSS_LOTS) ? (array) apply_filters(self::LOSS_LOTS, []) : null;
+            // Asked only when a row draws the resend dialog: the stock module reads its whole book for the answer (live check 50: 70 MB at 0 rows).
+            $lossLots = in_array($tab, Resends::FROM, true) && has_filter(self::LOSS_LOTS) ? static fn (): array => (array) apply_filters(self::LOSS_LOTS, []) : null;
 
             print (new ShippingScreen())->page($open, $this->takeNotices(), self::seller(), $stages, $tab, time(), $list, $labels, $carrier, is_array($open) ? self::labelsByOrder($open, $labels) : [], $disputes, Settings::resends(), $lossLots);
         });
