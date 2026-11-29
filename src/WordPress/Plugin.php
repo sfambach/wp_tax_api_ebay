@@ -44,12 +44,12 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.87';
+    public const VERSION    = '0.0.88';
     /** The eBay connection is set up in the configuration (D-1585); the shipping page and its acts are shipping. */
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;
 
     /** The acts of the shipping page; every other act changes the connection. */
-    private const SHIPPING_ACTS = [ShippingScreen::SHIP, ShippingScreen::RESEND, ShippingScreen::RESEND_TRACKING, ShippingScreen::RESEND_UNDO, ShippingScreen::STAGE, ShippingScreen::LABEL_PDF, ShippingScreen::LABEL_PRINTED, ShippingScreen::INSERT, ShippingScreen::DHL_REFRESH];
+    private const SHIPPING_ACTS = [ShippingScreen::SHIP, ShippingScreen::RESEND, ShippingScreen::RESEND_TRACKING, ShippingScreen::RESEND_UNDO, ShippingScreen::STAGE, ShippingScreen::LABEL_PDF, ShippingScreen::LABEL_PRINTED, ShippingScreen::LABEL_MATCH, ShippingScreen::INSERT, ShippingScreen::DHL_REFRESH];
     public const PAGE       = 'taxebay';
 
     /** The OAuth state of one user's pending consent — it plays the nonce for the return from eBay. */
@@ -126,6 +126,7 @@ final class Plugin
             }
             add_action('admin_post_taxebay_label_pdf', $plugin->safely($plugin->handleLabelPdf(...)));
             add_action('admin_post_' . ShippingScreen::LABEL_PRINTED, $plugin->safely($plugin->handleLabelPrinted(...)));
+            add_action('admin_post_' . ShippingScreen::LABEL_MATCH, $plugin->safely($plugin->handleLabelMatch(...)));
             add_action('admin_post_' . ShippingScreen::DHL_REFRESH, $plugin->safely($plugin->handleDhlRefresh(...)));
             add_action('admin_post_' . ShippingScreen::RESEND, $plugin->safely($plugin->handleResend(...)));
             add_action('admin_post_' . ShippingScreen::RESEND_TRACKING, $plugin->safely($plugin->handleResendTracking(...)));
@@ -414,6 +415,7 @@ final class Plugin
             // Not wp_nonce_url(): that escapes & for HTML, and this goes to a script.
             'fetch'   => add_query_arg(['action' => ShippingScreen::LABEL_PDF, '_wpnonce' => wp_create_nonce(ShippingScreen::LABEL_PDF)], admin_url('admin-post.php')),
             'printed' => add_query_arg(['action' => ShippingScreen::LABEL_PRINTED, '_wpnonce' => wp_create_nonce(ShippingScreen::LABEL_PRINTED)], admin_url('admin-post.php')),
+            'match'   => add_query_arg(['action' => ShippingScreen::LABEL_MATCH, '_wpnonce' => wp_create_nonce(ShippingScreen::LABEL_MATCH)], admin_url('admin-post.php')),
         ]);
     }
 
@@ -763,6 +765,49 @@ final class Plugin
         exit;
     }
 
+    /**
+     * The print button found the label field empty (D-1435: a label mail read since the page was built is matched only from
+     * the next view on): his click reads the waiting label PDFs now and answers the link of this parcel's label, or ''.
+     */
+    public function handleLabelMatch(): void
+    {
+        $this->guard(ShippingScreen::LABEL_MATCH);
+
+        try {
+            $sales = self::openSales(self::orderIds(isset($_GET['orders']) ? sanitize_text_field(wp_unslash($_GET['orders'])) : ''));
+        } catch (EbayApiException | SecretDoesNotOpen $failure) {
+            self::fail($failure->getMessage());
+        }
+
+        $labels = self::dhlLabels();
+        $missing = [];
+
+        foreach ($labels as $label) {
+            $keep = self::labelKeep($label);
+
+            foreach ($label['links'] as $link) {
+                if ($keep > 0 && ! is_array(get_transient(self::labelKey($link)))) {
+                    $missing[$link] = $keep;
+                }
+            }
+        }
+
+        self::fetchLabels($missing);
+        $link = $sales === [] ? '' : (self::labelsByOrder($sales, $labels)[$sales[0]->orderId] ?? '');
+
+        wp_send_json(['link' => $link]);
+    }
+
+    /**
+     * Seconds a label's text is kept: as long as tax_mail keeps the label.
+     *
+     * @param array{printed_at: ?int} $label
+     */
+    private static function labelKeep(array $label): int
+    {
+        return $label['printed_at'] === null ? self::LABEL_KEEP_DAYS * DAY_IN_SECONDS : $label['printed_at'] + self::LABEL_KEEP_AFTER_PRINT_DAYS * DAY_IN_SECONDS - time();
+    }
+
     private static function labelKey(string $link): string
     {
         return 'taxebay_label_' . md5($link);
@@ -797,7 +842,7 @@ final class Plugin
         $missing = [];
 
         foreach ($labels as $label) {
-            $keep = $label['printed_at'] === null ? self::LABEL_KEEP_DAYS * DAY_IN_SECONDS : $label['printed_at'] + self::LABEL_KEEP_AFTER_PRINT_DAYS * DAY_IN_SECONDS - time();
+            $keep = self::labelKeep($label);
 
             foreach ($label['links'] as $link) {
                 $key = self::labelKey($link);
