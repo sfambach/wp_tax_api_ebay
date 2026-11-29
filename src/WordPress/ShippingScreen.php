@@ -26,8 +26,11 @@ final class ShippingScreen
     /** @var array<string, list<array<string, mixed>>> */
     private array $resends = [];
 
+    /** @var (\Closure(): array<int, string>)|null */
+    private ?\Closure $lossLots = null;
+
     /** @var array<int, string>|null */
-    private ?array $lossLots = null;
+    private ?array $lossLotsRead = null;
 
     public const PAGE = 'taxebay-shipping';
     public const SHIP = 'taxebay_ship';
@@ -73,12 +76,13 @@ final class ShippingScreen
      * @param array<string, string> $labelLinks order id → the DHL label link whose recipient is this parcel's
      * @param array<string, list<array{kind: string, id: string, status: string, respond_by: string}>> $disputes order id → open inquiries and cases
      * @param array<string, list<array<string, mixed>>> $resends order id → its resends (D-1168); `mixed`: Resends' note
-     * @param array<int, string>|null $lossLots lot → name, the stock the goods of a resend can leave; null without the stock module
+     * @param (\Closure(): array<int, string>)|null $lossLots lot → name, the stock the goods of a resend can leave; null without the stock module. Asked only when a row offers a resend: the stock module reads its whole book for it.
      */
-    public function page(array|string $open, array $notices, string $seller, array $stages, string $tab, int $now, ParcelList $list = new ParcelList(), array $dhlLabels = [], array $carrier = [], array $labelLinks = [], array $disputes = [], array $resends = [], ?array $lossLots = null): string
+    public function page(array|string $open, array $notices, string $seller, array $stages, string $tab, int $now, ParcelList $list = new ParcelList(), array $dhlLabels = [], array $carrier = [], array $labelLinks = [], array $disputes = [], array $resends = [], ?\Closure $lossLots = null): string
     {
         $this->resends = $resends;
         $this->lossLots = $lossLots;
+        $this->lossLotsRead = null;
 
         $tab = in_array($tab, Stages::ALL, true) ? $tab : Stages::OPEN;
         $html = '';
@@ -437,7 +441,8 @@ final class ShippingScreen
                 . '<p><label>' . esc_html__('Tracking number of the new parcel (optional, can follow)', 'taxebay') . '<br>' . ListPage::field(InputKind::Line, 'tracking', '', ['size' => 24]) . '</label></p>';
 
             if ($this->lossLots !== null) {
-                $lots = ['0' => __('— no stock booking —', 'taxebay')] + $this->lossLots;
+                $this->lossLotsRead ??= ($this->lossLots)();
+                $lots = ['0' => __('— no stock booking —', 'taxebay')] + $this->lossLotsRead;
 
                 $body .= '<p><label>' . esc_html__('Goods sent again, taken from', 'taxebay') . '<br>' . SelectMarkup::of('lot', $lots, '0', false, attributes: ['style' => 'max-width:28em']) . '</label></p>'
                     // D-1501: the quantity with its unit; the pieces of the sale, as before.
