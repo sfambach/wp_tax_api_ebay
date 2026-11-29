@@ -44,7 +44,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.91';
+    public const VERSION    = '0.0.92';
     /** The eBay connection is set up in the configuration (D-1585); the shipping page and its acts are shipping. */
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;
 
@@ -412,6 +412,9 @@ final class Plugin
 
         $main = dirname(__DIR__, 2) . '/wp-tax-api-ebay.php';
         wp_enqueue_script('taxebay-label-link', plugins_url('assets/label-link.js', $main), [self::LABEL62], self::VERSION, true);
+        // D-1595: the insert as a picture through the same print dialog; the Dancing Script of his signature (his wish 2026-10-23).
+        wp_enqueue_style('taxebay-insert-font', 'https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&display=block', [], null);
+        wp_enqueue_script('taxebay-insert-picture', plugins_url('assets/insert-picture.js', $main), [self::LABEL62], self::VERSION, true);
         wp_localize_script('taxebay-label-link', 'taxebayLabel', [
             'failed' => __('The label could not be read:', 'taxebay'),
             'noLink'  => __('Paste the «print label» link from DHL\'s mail first.', 'taxebay'),
@@ -962,9 +965,15 @@ final class Plugin
             self::fail(__('Order not open any more.', 'taxebay'));
         }
 
+        $project = isset($_GET['github']) ? esc_url_raw(wp_unslash($_GET['github']), ['https']) : '';
+
+        // D-1595: the parts for the picture the print service prints; the page below stays the browser's print.
+        if (isset($_GET['as']) && sanitize_key(wp_unslash($_GET['as'])) === 'picture') {
+            wp_send_json((new ShippingScreen())->insertParts($sales, Settings::insertFormat(), self::seller(), $project));
+        }
+
         nocache_headers();
         header('Content-Type: text/html; charset=utf-8');
-        $project = isset($_GET['github']) ? esc_url_raw(wp_unslash($_GET['github']), ['https']) : '';
         print (new ShippingScreen())->insert($sales, Settings::insertFormat(), self::seller(), $project);
         exit;
     }
