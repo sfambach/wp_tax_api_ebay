@@ -17,10 +17,23 @@
 		loading = fetch(taxebayLots.url, { credentials: 'same-origin' })
 			.then(function (answer) { return answer.ok ? answer.json() : []; })
 			.then(function (pairs) {
+				if (!Array.isArray(pairs) || pairs.length === 0) {
+					return;
+				}
+
 				selects.forEach(function (select) {
 					pairs.forEach(function (pair) {
 						select.add(new Option(pair[1], pair[0]));
 					});
+					// With one option the modeller draws the select greyed, disabled and a hidden field of the same name
+					// beside it (D-1504); with the lots it is a choice again, and the hidden field would outvote it.
+					select.disabled = false;
+					select.style.opacity = '';
+					var hidden = select.parentNode.querySelector('input[type="hidden"][name="' + select.name + '"]');
+
+					if (hidden) {
+						hidden.remove();
+					}
 				});
 			})
 			.catch(function () { loading = null; });

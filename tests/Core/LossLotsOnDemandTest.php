@@ -29,5 +29,8 @@ final class LossLotsOnDemandTest extends TestCase
         self::assertStringContainsString("add_action('admin_post_' . ShippingScreen::LOSS_LOTS, \$plugin->safely(\$plugin->handleLossLots(...)))", $plugin);
         self::assertStringContainsString('fetch(taxebayLots.url', $script);
         self::assertStringContainsString("select[data-taxebay-lots]", $script);
+        // Check 54: with one option the modeller draws the select disabled with a hidden twin (D-1504); filled, both must go.
+        self::assertStringContainsString('select.disabled = false;', $script);
+        self::assertStringContainsString('hidden.remove();', $script);
     }
 }
