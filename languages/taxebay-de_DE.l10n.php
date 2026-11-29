@@ -88,6 +88,7 @@ return [
         'Pick an action and at least one parcel.'                                        => 'Eine Aktion und mindestens ein Paket wählen.',
         'Press «Connect to eBay», sign in at eBay and agree. Back here, «Test connection» shows your eBay name.' => '«Mit eBay verbinden» drücken, bei eBay anmelden und zustimmen. Zurück hier zeigt «Verbindung testen» Ihren eBay-Namen.',
         'Print insert'                                                                   => 'Beilage drucken',
+        'Insert %s'                                                                      => 'Beilage %s',
         'Print insert with project'                                                      => 'Beilage mit Projekt drucken',
         'Print label 62 mm'                                                              => 'Etikett 62 mm drucken',
         'Purchases and sales'                                                            => 'Käufe und Verkäufe',

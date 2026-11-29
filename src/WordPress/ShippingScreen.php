@@ -678,7 +678,7 @@ final class ShippingScreen
      * the same words and codes as insert(), which stays the print where no workplace printer is set.
      *
      * @param non-empty-list<OpenShipment> $parcel
-     * @return array{format: string, width: int, height: int, thanks: string, items: list<string>, docs: string, site: string, site_code: string, project: string, project_text: string, project_code: string, private: string, reference: string, enjoy: string, sign: string, caption: string}
+     * @return array{format: string, width: int, height: int, thanks: string, items: list<string>, docs: string, site: string, site_code: string, project: string, project_text: string, project_code: string, private: string, reference: string, enjoy: string, sign: string, caption: string, title: string}
      */
     public function insertParts(array $parcel, string $format, string $seller, string $project = ''): array
     {
@@ -712,6 +712,8 @@ final class ShippingScreen
             'enjoy'        => $words['enjoy'],
             'sign'         => 'SFA',
             'caption'      => implode(', ', $ids),
+            /* translators: %s: eBay order numbers */
+            'title'        => sprintf(__('Insert %s', 'taxebay'), implode(', ', $ids)),
         ];
     }
 

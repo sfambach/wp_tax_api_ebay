@@ -169,6 +169,8 @@
 			context.fillStyle = '#000';
 			layout(context, parts, codes, size, true);
 			blackAndWhite(canvas);
+			// The job's name in the print service's list (D-1595): not «Porto».
+			canvas.jobName = parts.title || '';
 
 			return canvas;
 		});
@@ -198,7 +200,7 @@
 			return response.json();
 		}).then(picture).then(function (canvas) {
 			// Without a workplace printer the old page prints, in the size it was made for.
-			return taxmodLabel62.runPicture(canvas, '', { fallback: function () { return window.open(page, '_blank') !== null; } });
+			return taxmodLabel62.runPicture(canvas, '', { title: canvas.jobName, fallback: function () { return window.open(page, '_blank') !== null; } });
 		}).catch(function () {
 			window.open(page, '_blank');
 		});

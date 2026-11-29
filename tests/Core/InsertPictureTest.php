@@ -20,6 +20,8 @@ final class InsertPictureTest extends TestCase
         self::assertStringContainsString("=== 'picture'", $plugin);
         self::assertStringContainsString('public function insertParts(', $screen);
         self::assertSame(2, substr_count($screen, 'data-taxebay-insert'));
+        self::assertStringContainsString('{ title: canvas.jobName,', $script);
+        self::assertStringContainsString("'title'        => sprintf(__('Insert %s', 'taxebay')", $screen);
     }
 
     public function testThePageStaysTheFallback(): void
