@@ -37,7 +37,9 @@
 				throw new Error((await response.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200));
 			}
 
-			if (await taxmodLabel62.run(new Blob([await response.arrayBuffer()], { type: 'application/pdf' }), button.getAttribute('data-taxebay-link'))) {
+			// Stefan 30.11. «bis auf die Schnittkanten», «Proportion beibehalten»: the Post stamp's corner crosses are left out, so the
+			// label fills the tape; the label module keeps the proportions and drops crosses only where all four corners have one.
+			if (await taxmodLabel62.run(new Blob([await response.arrayBuffer()], { type: 'application/pdf' }), button.getAttribute('data-taxebay-link'), { cutMarks: true })) {
 				// tax_mail deletes a printed label after 14 days; a failed note only means it waits the full 30.
 				fetch(taxebayLabel.printed, { method: 'POST', credentials: 'same-origin', body: new URLSearchParams({ url: link }) }).catch(function () {});
 			}

@@ -27,4 +27,12 @@ final class LabelMatchOnClickTest extends TestCase
         self::assertStringContainsString("add_action('admin_post_' . ShippingScreen::LABEL_MATCH, \$plugin->safely(\$plugin->handleLabelMatch(...)))", $plugin);
         self::assertStringContainsString("'match'   => add_query_arg(['action' => ShippingScreen::LABEL_MATCH", $plugin);
     }
+
+    public function testThePostStampFillsTheTapeToItsCutEdges(): void
+    {
+        $script = (string) file_get_contents(dirname(__DIR__, 2) . '/assets/label-link.js');
+
+        // Stefan 30.11. «bis auf die Schnittkanten», «Proportion beibehalten»: the stamp's corner crosses do not shrink the label.
+        self::assertStringContainsString("button.getAttribute('data-taxebay-link'), { cutMarks: true })", $script);
+    }
 }
