@@ -30,6 +30,8 @@ use Taxmod\WordPress\Admin\ListPage;
  */
 final class Plugin
 {
+    /** «Versand», the right of the shipping module (D-1632, before in the modeller's table); named as its filter names are. */
+    private const SHIP_RIGHT = 'taxmod_ship';
 
     /** tax_mail keeps a DHL label 30 days, or 14 after it was printed; the label text cached here goes with it. */
     private const LABEL_KEEP_DAYS = 30;
@@ -44,7 +46,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.94';
+    public const VERSION    = '0.0.95';
     /** The eBay connection is set up in the configuration (D-1585); the shipping page and its acts are shipping. */
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;
 
@@ -342,7 +344,7 @@ final class Plugin
             default                                                  => 'tools.php',
         };
 
-        $hook = add_submenu_page($parent, __('eBay shipping', 'taxebay'), __('eBay shipping', 'taxebay'), \Taxmod\WordPress\Rights::SHIP, ShippingScreen::PAGE, function (): void {
+        $hook = add_submenu_page($parent, __('eBay shipping', 'taxebay'), __('eBay shipping', 'taxebay'), self::SHIP_RIGHT, ShippingScreen::PAGE, function (): void {
             $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : Stages::OPEN;
             $orderBy = isset($_GET['orderby']) ? sanitize_key(wp_unslash($_GET['orderby'])) : 'date';
             $list = new ParcelList(
@@ -386,7 +388,7 @@ final class Plugin
      */
     public static function processBar(string $html, string $area): string
     {
-        if ($area !== 'outbound' || $html !== '' || ! current_user_can(\Taxmod\WordPress\Rights::SHIP) || ! method_exists(ListPage::class, 'steps')) {
+        if ($area !== 'outbound' || $html !== '' || ! current_user_can(self::SHIP_RIGHT) || ! method_exists(ListPage::class, 'steps')) {
             return $html;
         }
 
@@ -1434,7 +1436,7 @@ final class Plugin
     {
         $shipping = in_array($action, self::SHIPPING_ACTS, true);
 
-        if (! current_user_can($shipping ? \Taxmod\WordPress\Rights::SHIP : self::CAPABILITY)) {
+        if (! current_user_can($shipping ? self::SHIP_RIGHT : self::CAPABILITY)) {
             self::fail($shipping ? __('You may not ship eBay orders.', 'taxebay') : __('You may not change the eBay connection.', 'taxebay'));
         }
 
