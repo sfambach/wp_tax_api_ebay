@@ -59,7 +59,7 @@ final class ShippingScreen
     /** D-1373, G16: the page in the shared template (heading, then its one section). */
     private static function framed(string $body): string
     {
-        return ListPage::page(__('eBay shipping', 'taxebay'), [], [['html' => $body]], Plugin::VERSION);
+        return ListPage::page(__('eBay shipping', 'taxebay'), [], [['html' => $body]], Plugin::VERSION, 'eBay');
     }
 
     /**
