@@ -261,12 +261,13 @@ final class ShippingScreen
         $buttons = '';
 
         if ($early) {
-            $buttons .= '<a class="button taxmod-square" target="_blank" data-taxebay-insert href="' . esc_url(self::insertUrl($orders)) . '" title="' . esc_attr__('Print insert', 'taxebay') . '" aria-label="' . esc_attr__('Print insert', 'taxebay') . '">' . self::icon('media-text') . '</a> ';
+            $buttons .= ListPage::iconButton('media-text', __('Print insert', 'taxebay'), self::insertUrl($orders), attributes: ['target' => '_blank', 'data-taxebay-insert' => '']) . ' ';
         }
 
         // D-1507: the 62 mm print is the Etiketten module's; without it the button is left out.
         if ($early && $labelled && wp_script_is(Plugin::LABEL62, 'registered')) {
-            $buttons .= '<button type="button" class="button taxmod-square" data-taxebay-link="' . esc_attr(self::reference($ids, $seller)) . '" data-taxebay-input="' . esc_attr($key . '-label') . '" data-taxebay-orders="' . esc_attr($orders) . '" title="' . esc_attr__('Print label 62 mm', 'taxebay') . '" aria-label="' . esc_attr__('Print label 62 mm', 'taxebay') . '">' . self::icon('printer') . '</button> ';
+            $buttons .= ListPage::iconButton('printer', __('Print label 62 mm', 'taxebay'), action: 'taxebay-label',
+                attributes: ['data-taxebay-link' => self::reference($ids, $seller), 'data-taxebay-input' => $key . '-label', 'data-taxebay-orders' => $orders]) . ' ';
         }
 
         $back = Stages::previous($stage);
@@ -319,7 +320,7 @@ final class ShippingScreen
                 . '<input type="hidden" name="action" value="' . esc_attr(self::INSERT) . '"><input type="hidden" name="orders" value="' . esc_attr($orders) . '">'
                 . wp_nonce_field(self::INSERT, '_wpnonce', false, false)
                 . ListPage::field(InputKind::Line, 'github', '', ['inputMode' => 'url', 'size' => 30, 'placeholder' => __('GitHub project (optional)', 'taxebay')]) . ' '
-                . get_submit_button(__('Print insert with project', 'taxebay'), 'small', 'print', false) . '</form>';
+                . ListPage::button(__('Print insert with project', 'taxebay'), '', false, 'print', __('Print insert with project', 'taxebay')) . '</form>';
         }
 
         if ($early && $labelled) {
@@ -337,7 +338,7 @@ final class ShippingScreen
                 . wp_nonce_field(self::SHIP, '_wpnonce', true, false)
                 . SelectMarkup::of('carrier', ShippingClient::CARRIERS, null, false, attributes: ['aria-label' => __('Carrier', 'taxebay')]) . ' '
                 . ListPage::field(InputKind::Line, 'tracking', '', ['required' => true, 'size' => 20, 'placeholder' => __('Tracking number', 'taxebay')]) . ' '
-                . get_submit_button(__('Mark shipped', 'taxebay'), 'primary small', 'submit', false, $paid ? null : ['disabled' => 'disabled']) . '</form>';
+                . ListPage::button(__('Mark shipped', 'taxebay'), '', true, 'submit', __('Mark shipped', 'taxebay'), attributes: $paid ? [] : ['disabled' => '']) . '</form>';
         }
 
         $tools .= $this->resendTools($parcel, $ids, $orders, $key, $stage);
@@ -605,17 +606,6 @@ final class ShippingScreen
         return ($carrier['known'] ?? true) === false ? __('unknown to DHL', 'taxebay') : (string) ($carrier['stage'] ?? '');
     }
 
-    // Icons keep the row's buttons inside the fixed actions column of the shared list (D-989); their size is the one set in
-    // the modeller, never fixed here (D-1269). The button carries the name, so the icon is decorative.
-    private static function icon(string $name): string
-    {
-        if (method_exists(\Taxmod\Core\Renderer\IconMarkup::class, 'dashicon')) {
-            return \Taxmod\Core\Renderer\IconMarkup::dashicon($name);
-        }
-
-        return '<span class="dashicons dashicons-' . esc_attr($name) . '" aria-hidden="true"></span>';
-    }
-
     private static function insertUrl(string $orders): string
     {
         return add_query_arg(['action' => self::INSERT, 'orders' => $orders, '_wpnonce' => wp_create_nonce(self::INSERT)], admin_url('admin-post.php'));
@@ -627,7 +617,7 @@ final class ShippingScreen
             . '<input type="hidden" name="action" value="' . esc_attr(self::STAGE) . '"><input type="hidden" name="orders" value="' . esc_attr($orders) . '">'
             . '<input type="hidden" name="stage" value="' . esc_attr($stage) . '">'
             . wp_nonce_field(self::STAGE, '_wpnonce', true, false)
-            . get_submit_button($label, $primary ? 'primary small' : 'small', 'submit', false, $title === '' ? null : ['title' => $title, 'aria-label' => $title]) . '</form> ';
+            . ListPage::button($label, '', $primary, 'submit', $label, attributes: $title === '' ? [] : ['title' => $title, 'aria-label' => $title]) . '</form> ';
     }
 
     /**

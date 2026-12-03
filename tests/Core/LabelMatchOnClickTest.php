@@ -22,7 +22,8 @@ final class LabelMatchOnClickTest extends TestCase
         $screen = (string) file_get_contents($root . '/src/WordPress/ShippingScreen.php');
 
         self::assertStringContainsString("public const LABEL_MATCH = 'taxebay_label_match';", $screen);
-        self::assertStringContainsString('data-taxebay-orders="', $screen);
+        // D-1661: the button is the shared one; its orders go in as an attribute of ListPage::iconButton.
+        self::assertStringContainsString("'data-taxebay-orders' => \$orders", $screen);
         self::assertMatchesRegularExpression('/SHIPPING_ACTS = \[[^\]]*ShippingScreen::LABEL_MATCH/', $plugin);
         self::assertStringContainsString("add_action('admin_post_' . ShippingScreen::LABEL_MATCH, \$plugin->safely(\$plugin->handleLabelMatch(...)))", $plugin);
         self::assertStringContainsString("'match'   => add_query_arg(['action' => ShippingScreen::LABEL_MATCH", $plugin);

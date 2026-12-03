@@ -16,6 +16,7 @@
 		var input = document.getElementById(button.getAttribute('data-taxebay-input'));
 		var link = input ? input.value.trim() : '';
 
+		// D-1661: the shared button is locked by the modeller's live.js from the click; an older one locks here.
 		button.disabled = true;
 
 		try {
@@ -47,6 +48,7 @@
 			window.alert(taxebayLabel.failed + ' ' + failure.message);
 		} finally {
 			button.disabled = false;
+			button.dispatchEvent(new CustomEvent('taxmod:done', { bubbles: true }));
 		}
 	});
 }());
