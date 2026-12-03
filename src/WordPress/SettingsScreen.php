@@ -28,8 +28,8 @@ final class SettingsScreen
             return $html;
         }
 
-        return '<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start"><div style="flex:1 1 40em;min-width:0">'
-            . $html . '</div><aside class="postbox" style="flex:0 1 24em;padding:0 16px 8px"><h2>'
+        return '<div class="taxmod-guide-beside"><div class="taxmod-guide-main">'
+            . $html . '</div><aside class="postbox taxmod-guide"><h2>'
             . esc_html__('How to connect', 'taxebay') . '</h2>' . $this->guide() . '</aside></div>';
     }
 
