@@ -218,7 +218,7 @@ final class SettingsScreen
             . $this->fields($notices)
             . '</form>';
 
-        return \Taxmod\WordPress\Admin\ListPage::page(__('eBay connection', 'taxebay'), [], [['html' => $form]], Plugin::VERSION);
+        return \Taxmod\WordPress\Admin\ListPage::page(__('eBay connection', 'taxebay'), [], [['html' => $form]], Plugin::VERSION, 'eBay');
     }
 
     /** The secret is never sent back to the browser; an empty field keeps the stored one. */
