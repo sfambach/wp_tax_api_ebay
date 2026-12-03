@@ -238,8 +238,8 @@ final class ShippingScreen
         $place = trim((string) ($first->address[count($first->address) - 2] ?? ''));
         $cells = [
             '<strong>' . implode('<br>', array_map(self::orderLink(...), $ids)) . '</strong><br><small>' . esc_html($first->orderedAt) . ' · '
-                . ($paid ? esc_html__('paid', 'taxebay') : '<span style="color:#d63638">' . esc_html__('not all paid yet', 'taxebay') . '</span>') . '</small>'
-                . ($overdue ? '<br><small style="color:#d63638">' . esc_html(sprintf(
+                . ($paid ? esc_html__('paid', 'taxebay') : '<span class="taxmod-alert">' . esc_html__('not all paid yet', 'taxebay') . '</span>') . '</small>'
+                . ($overdue ? '<br><small class="taxmod-alert">' . esc_html(sprintf(
                     /* translators: %d: days */
                     __('shipped %d days ago — ask after it?', 'taxebay'),
                     intdiv($now - (int) $since, 86400)
@@ -250,8 +250,8 @@ final class ShippingScreen
             esc_html(ListPage::money(ParcelList::total($parcel), $first->currency)),
             ($tracking === '' ? '—' : self::trackingHistory($tracking, $carrier, $ids, $stage)) . '<br><small>' . esc_html($labelled ? __('eBay label', 'taxebay') : __('Own label', 'taxebay')) . '</small>'
                 . $this->resendNote($ids)
-                . ($carrier === null ? '' : (self::hasEvents($carrier) ? '' : '<br><small' . (($carrier['stage'] ?? '') === 'problem' ? ' style="color:#d63638"' : '') . '>' . esc_html(self::carrierName($carrier) . ': ' . self::carrierWord($carrier)) . '</small>')
-                    . (isset($carrier['checked_at']) && is_numeric($carrier['checked_at']) ? '<br><small style="color:#646970">' . esc_html(sprintf(
+                . ($carrier === null ? '' : (self::hasEvents($carrier) ? '' : '<br><small' . (($carrier['stage'] ?? '') === 'problem' ? ' class="taxmod-alert"' : '') . '>' . esc_html(self::carrierName($carrier) . ': ' . self::carrierWord($carrier)) . '</small>')
+                    . (isset($carrier['checked_at']) && is_numeric($carrier['checked_at']) ? '<br><small class="taxmod-quiet">' . esc_html(sprintf(
                         /* translators: %s: date and time */
                         __('as of %s', 'taxebay'),
                         ListPage::date((int) $carrier['checked_at'], true)
@@ -316,7 +316,7 @@ final class ShippingScreen
         $tools = '';
 
         if ($early) {
-            $tools .= '<form method="get" action="' . esc_url(admin_url('admin-post.php')) . '" target="_blank" data-taxebay-insert style="margin-bottom:8px">'
+            $tools .= '<form method="get" action="' . esc_url(admin_url('admin-post.php')) . '" target="_blank" data-taxebay-insert class="taxmod-space-below">'
                 . '<input type="hidden" name="action" value="' . esc_attr(self::INSERT) . '"><input type="hidden" name="orders" value="' . esc_attr($orders) . '">'
                 . wp_nonce_field(self::INSERT, '_wpnonce', false, false)
                 . ListPage::field(InputKind::Line, 'github', '', ['inputMode' => 'url', 'size' => 30, 'placeholder' => __('GitHub project (optional)', 'taxebay')]) . ' '
@@ -324,8 +324,8 @@ final class ShippingScreen
         }
 
         if ($early && $labelled) {
-            $tools .= '<p style="margin:0 0 8px"><label for="' . esc_attr($key . '-label') . '">' . esc_html__('DHL label link', 'taxebay') . '</label><br>'
-                . '<input type="url" id="' . esc_attr($key . '-label') . '" list="taxebay-dhl-labels" value="' . esc_attr($labelLink) . '" style="width:22em;max-width:100%" placeholder="' . esc_attr__('from DHL\'s mail', 'taxebay') . '">'
+            $tools .= '<p class="taxmod-flush taxmod-space-below"><label for="' . esc_attr($key . '-label') . '">' . esc_html__('DHL label link', 'taxebay') . '</label><br>'
+                . '<input type="url" id="' . esc_attr($key . '-label') . '" list="taxebay-dhl-labels" value="' . esc_attr($labelLink) . '" class="taxmod-input-22em" placeholder="' . esc_attr__('from DHL\'s mail', 'taxebay') . '">'
                 . ($labelLink === '' ? ' <small>' . esc_html__('no label matched yet — pick one or paste the link', 'taxebay') . '</small>' : ' <small>' . esc_html__('found in DHL\'s mail (recipient matches)', 'taxebay') . '</small>') . '</p>';
         }
 
@@ -346,10 +346,10 @@ final class ShippingScreen
         $links = '<a href="' . esc_url(self::ebayOrderUrl($first->orderId)) . '" target="_blank" rel="noopener">' . esc_html__('Open at eBay', 'taxebay') . '</a>'
             . ($stage === Stages::RECEIVED ? ' · <a href="' . esc_url('https://www.ebay.de/fdbk/leave_feedback') . '" target="_blank" rel="noopener">' . esc_html__('Leave feedback', 'taxebay') . '</a>' : '');
 
-        return '<div style="display:flex;gap:32px;flex-wrap:wrap;padding-top:8px">'
-            . '<address style="flex:0 1 16em;font-style:normal">' . implode('<br>', array_map('esc_html', $first->address)) . '</address>'
-            . '<div style="flex:0 1 18em">' . implode('<br>', $lines) . '<p>' . $links . '</p></div>'
-            . '<div style="flex:1 1 24em">' . $tools . '</div></div>';
+        return '<div class="taxmod-parcel-columns">'
+            . '<address class="taxmod-parcel-address">' . implode('<br>', array_map('esc_html', $first->address)) . '</address>'
+            . '<div class="taxmod-parcel-facts">' . implode('<br>', $lines) . '<p>' . $links . '</p></div>'
+            . '<div class="taxmod-parcel-tools">' . $tools . '</div></div>';
     }
 
     /**
@@ -373,14 +373,14 @@ final class ShippingScreen
         // The newest event is the summary, the older ones open below it — DHL's word once, not twice (his note, 2026-10-27).
         $lines = array_map(self::eventLine(...), array_values($events));
         $newest = array_shift($lines);
-        $style = ($carrier['stage'] ?? '') === 'problem' ? 'color:#d63638;' : '';
+        $problem = ($carrier['stage'] ?? '') === 'problem' ? ' taxmod-alert' : '';
 
         if ($lines === []) {
-            return $number . '<br><small style="' . $style . '">' . esc_html(self::carrierName($carrier ?? [])) . ': ' . $newest . '</small>';
+            return $number . '<br><small class="' . trim($problem) . '">' . esc_html(self::carrierName($carrier ?? [])) . ': ' . $newest . '</small>';
         }
 
-        return $number . '<details' . ($open ? ' open' : '') . '><summary style="cursor:pointer;' . $style . '"><small>' . esc_html(self::carrierName($carrier ?? [])) . ': ' . $newest . '</small></summary>'
-            . '<ol style="margin:6px 0 0 1.2em;font-size:12px">' . implode('', array_map(static fn (string $line): string => '<li>' . $line . '</li>', $lines)) . '</ol></details>';
+        return $number . '<details' . ($open ? ' open' : '') . '><summary class="taxmod-pointer' . $problem . '"><small>' . esc_html(self::carrierName($carrier ?? [])) . ': ' . $newest . '</small></summary>'
+            . '<ol class="taxmod-history">' . implode('', array_map(static fn (string $line): string => '<li>' . $line . '</li>', $lines)) . '</ol></details>';
     }
 
     /** @return array<string, string> reason → its name */
@@ -409,7 +409,7 @@ final class ShippingScreen
 
         $previous = (string) ($latest['previous_tracking'] ?? '');
 
-        return '<br><small style="color:#b26200">' . esc_html(sprintf(
+        return '<br><small class="taxmod-late">' . esc_html(sprintf(
             /* translators: 1: how many times sent again, 2: reason */
             __('sent again (%1$d×): %2$s', 'taxebay'),
             Resends::count($this->resends, $ids),
@@ -439,7 +439,7 @@ final class ShippingScreen
                 . '<p><label>' . esc_html__('Tracking number of the new parcel (optional, can follow)', 'taxebay') . '<br>' . ListPage::field(InputKind::Line, 'tracking', '', ['size' => 24]) . '</label></p>';
 
             if ($this->stockLots) {
-                $body .= '<p><label>' . esc_html__('Goods sent again, taken from', 'taxebay') . '<br>' . SelectMarkup::of('lot', ['0' => __('— no stock booking —', 'taxebay')], '0', false, attributes: ['style' => 'max-width:28em', 'data-taxebay-lots' => '1']) . '</label></p>'
+                $body .= '<p><label>' . esc_html__('Goods sent again, taken from', 'taxebay') . '<br>' . SelectMarkup::of('lot', ['0' => __('— no stock booking —', 'taxebay')], '0', false, attributes: ['class' => 'taxmod-max-28em', 'data-taxebay-lots' => '1']) . '</label></p>'
                     // D-1501: the quantity with its unit; the pieces of the sale, as before.
                     . '<p><label>' . esc_html__('Quantity', 'taxebay') . ' ' . ListPage::quantity('quantity', __('pcs', 'taxebay'), (string) max(1, $pieces)) . '</label></p>';
             }
@@ -451,7 +451,7 @@ final class ShippingScreen
         }
 
         if ($latest === null) {
-            return $html === '' ? '' : '<p style="margin:0 0 8px;text-align:right">' . $html . '</p>';
+            return $html === '' ? '' : '<p class="taxmod-flush taxmod-space-below taxmod-right">' . $html . '</p>';
         }
 
         if ((string) ($latest['tracking'] ?? '') === '') {
@@ -464,7 +464,7 @@ final class ShippingScreen
             /* translators: %s: date */
             __('Takes back the resend of %s:', 'taxebay'),
             ListPage::date((int) ($latest['at'] ?? 0), true)
-        )) . '</p><ul style="list-style:disc;margin-left:1.5em">'
+        )) . '</p><ul class="taxmod-bullets">'
             . ((int) ($latest['deal'] ?? 0) > 0 ? '<li>' . esc_html__('the loss booking is cancelled (Storno), the goods are in stock again', 'taxebay') . '</li>' : '')
             . ((string) ($latest['tracking'] ?? '') !== '' ? '<li>' . esc_html__('the new tracking number is taken off the sale', 'taxebay') . '</li>' : '')
             . '<li>' . esc_html(sprintf(
@@ -474,12 +474,12 @@ final class ShippingScreen
             )) . '</li></ul>';
         $html .= self::resendForm(self::RESEND_UNDO, $orders, ListPage::dialogAction($key . '-resend-undo', __('Take resend back', 'taxebay'), __('Take resend back', 'taxebay'), $undo, 'go', '1', __('Take back', 'taxebay')));
 
-        return '<p style="margin:0 0 8px;text-align:right">' . $html . '</p>';
+        return '<p class="taxmod-flush taxmod-space-below taxmod-right">' . $html . '</p>';
     }
 
     private static function resendForm(string $action, string $orders, string $dialog): string
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr($action) . '"><input type="hidden" name="orders" value="' . esc_attr($orders) . '">'
             . wp_nonce_field($action, '_wpnonce', true, false) . $dialog . '</form> ';
     }
@@ -525,8 +525,8 @@ final class ShippingScreen
         $notes = '';
 
         foreach ($disputes as $dispute) {
-            $notes .= '<br><strong style="color:#d63638">' . esc_html($dispute['kind'] === 'case' ? __('Case open', 'taxebay') : __('Buyer inquiry open', 'taxebay'))
-                . '</strong><small style="color:#d63638"> · ' . esc_html(strtolower(str_replace('_', ' ', $dispute['status'])))
+            $notes .= '<br><strong class="taxmod-alert">' . esc_html($dispute['kind'] === 'case' ? __('Case open', 'taxebay') : __('Buyer inquiry open', 'taxebay'))
+                . '</strong><small class="taxmod-alert"> · ' . esc_html(strtolower(str_replace('_', ' ', $dispute['status'])))
                 . ($dispute['respond_by'] === '' ? '' : ' · ' . esc_html(sprintf(
                     /* translators: %s: date */
                     __('answer by %s', 'taxebay'),
@@ -613,7 +613,7 @@ final class ShippingScreen
 
     private function stageButton(string $orders, string $stage, string $label, bool $primary, string $title): string
     {
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">'
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-inline">'
             . '<input type="hidden" name="action" value="' . esc_attr(self::STAGE) . '"><input type="hidden" name="orders" value="' . esc_attr($orders) . '">'
             . '<input type="hidden" name="stage" value="' . esc_attr($stage) . '">'
             . wp_nonce_field(self::STAGE, '_wpnonce', true, false)
