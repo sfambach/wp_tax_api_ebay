@@ -30,8 +30,8 @@ final class Listings
     public const END = 'taxmod_ebay_listing_end';
     public const DELETE = 'taxmod_ebay_listing_delete';
 
-    /** D-978: listing is for administrators only. */
-    public const RIGHT = 'manage_options';
+    /** D-978: listing is for administrators only — the right to configure Taxmod (D-1585), as the eBay connection itself. */
+    public const RIGHT = \Taxmod\WordPress\Rights::CONFIGURE;
 
     public static function boot(): void
     {
