@@ -7,7 +7,7 @@ use Taxmod\WordPress\Draw\SelectMarkup;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 use Taxmod\WordPress\Admin\ListPage;
-use TaxEbay\Core\Shipping\InsertText;
+use TaxEbay\Core\Shipping\InsertGuides;
 use TaxEbay\Core\Shipping\OpenShipment;
 use TaxEbay\Core\Shipping\ParcelList;
 use TaxEbay\Core\Shipping\Parcels;
@@ -28,9 +28,15 @@ final class ShippingScreen
 
     private bool $stockLots = false;
 
+    /** @var array<string, list<array{item: string, addresses: list<string>}>> D-1690: order id → its items' instructions */
+    private array $guides = [];
+
     public const PAGE = 'taxebay-shipping';
     public const SHIP = 'taxebay_ship';
     public const INSERT = 'taxebay_insert';
+
+    /** D-1690: the sales module's answer where a sold item's instructions live (wp_tax_log_sales ≥ 0.0.25). */
+    public const INSTRUCTIONS = 'taxmod_sales_instructions';
     public const STAGE = 'taxebay_stage';
     public const LABEL_PDF = 'taxebay_label_pdf';
     public const LABEL_PRINTED = 'taxebay_label_printed';
@@ -116,6 +122,9 @@ final class ShippingScreen
         }
 
         $shown = $list->apply($byStage[$tab]);
+        $this->guides = in_array($tab, [Stages::OPEN, Stages::PACKED], true)
+            ? self::guidesOf(array_merge([], ...array_map(static fn (array $parcel): array => array_map(static fn (OpenShipment $sale): string => $sale->orderId, $parcel), $shown)))
+            : [];
         // D-1462/D-1500: search, filters and «refresh» stand in the list's one bar.
         $html .= ListPage::tabs($tabs, $tab, static fn (string $stage): string => self::url($list, ['tab' => $stage]))
             . ListPage::bulkBar(
@@ -314,13 +323,15 @@ final class ShippingScreen
         }
 
         $tools = '';
+        // D-1690: the field shows the instructions the sales module found for this parcel; a typed address replaces them.
+        $preset = InsertGuides::preset(array_intersect_key($this->guides, array_flip($ids)));
 
         if ($early) {
             $tools .= '<form method="get" action="' . esc_url(admin_url('admin-post.php')) . '" target="_blank" data-taxebay-insert class="taxmod-space-below">'
                 . '<input type="hidden" name="action" value="' . esc_attr(self::INSERT) . '"><input type="hidden" name="orders" value="' . esc_attr($orders) . '">'
                 . wp_nonce_field(self::INSERT, '_wpnonce', false, false)
-                . ListPage::field(InputKind::Line, 'github', '', ['inputMode' => 'url', 'size' => 30, 'placeholder' => __('GitHub project (optional)', 'taxebay')]) . ' '
-                . ListPage::button(__('Print insert with project', 'taxebay'), '', false, 'print', __('Print insert with project', 'taxebay')) . '</form>';
+                . ListPage::field(InputKind::Line, 'github', $preset, ['inputMode' => 'url', 'size' => 30, 'placeholder' => __('Instructions address (empty: found from the project)', 'taxebay')]) . ' '
+                . ListPage::button(__('Print insert with this address', 'taxebay'), '', false, 'print', __('Print insert with this address', 'taxebay')) . '</form>';
         }
 
         if ($early && $labelled) {
@@ -621,26 +632,24 @@ final class ShippingScreen
     }
 
     /**
-     * The note for the parcel: what is inside and where the documentation lives — the web addresses eBay does not allow
-     * in the listing itself (concept §1). Until offers are built (step 2) it points to the site. Two sizes: A6 for the
-     * office printer, 62 mm endless tape for his Brother QL-810W.
+     * The note for the parcel: what is inside and where its instructions live — the web addresses eBay does not allow in the
+     * listing itself (concept §1; Idealbild P2, D-1690: a QR code per item's instructions). Without instructions it points to
+     * the site. Two sizes: A6 for the office printer, 62 mm endless tape for his Brother QL-810W.
      *
      * @param non-empty-list<OpenShipment> $parcel
+     * @param list<array{item: string, address: string}> $guides from {@see InsertGuides::of()}
      */
-    public function insert(array $parcel, string $format, string $seller, string $project = ''): string
+    public function insert(array $parcel, string $format, string $seller, array $guides = []): string
     {
-        $ids = array_map(static fn (OpenShipment $sale): string => $sale->orderId, $parcel);
-        $site = home_url('/');
-        $qr = (new QRCode(new QROptions(['outputType' => 'svg', 'outputBase64' => true])))->render($site);
-        $items = '';
+        $parts = $this->insertParts($parcel, $format, $seller, $guides);
+        $items = implode('', array_map(static fn (string $item): string => '<li>' . esc_html($item) . '</li>', $parts['items']));
+        $codes = '';
 
-        foreach ($parcel as $sale) {
-            foreach ($sale->items as $item) {
-                $items .= '<li>' . esc_html($item['quantity'] . ' × ' . $item['title']) . '</li>';
-            }
+        foreach ($parts['codes'] as $at => $code) {
+            $codes .= '<p class="' . ($at === 0 ? 'guide' : 'project') . '">' . ($at === 0 ? '' : '<img src="' . esc_attr($code['code']) . '" alt="">')
+                . esc_html($code['text']) . '<br><strong>' . esc_html($code['address']) . '</strong></p>';
         }
 
-        $words = InsertText::for($parcel[0]->country);
         // Page margin 0 keeps the browser's header and footer off; the sheet keeps its own padding.
         $page = $format === Settings::INSERT_LABEL
             ? '@page{size:62mm 100mm;margin:0}.sheet{width:62mm;height:100mm;padding:4.5mm 3mm;font-size:8pt}img{width:18mm}'
@@ -650,31 +659,30 @@ final class ShippingScreen
             // His signature in handwriting (his wish, 2026-10-23); without the web font the browser's own cursive.
             . '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&display=block">'
             . '<style>' . $page . 'html,body{margin:0}.sheet{box-sizing:border-box;overflow:hidden;font-family:sans-serif;line-height:1.3}'
-            . 'h1{font-size:1.2em;margin:0 0 .4em}ul{padding-left:1.2em;margin:.4em 0}p{margin:.4em 0}img{float:right;margin:0 0 .3em .3em}.project{clear:both;overflow-wrap:anywhere}'
+            . 'h1{font-size:1.2em;margin:0 0 .4em}ul{padding-left:1.2em;margin:.4em 0}p{margin:.4em 0}img{float:right;margin:0 0 .3em .3em}.guide,.project{overflow-wrap:anywhere}.project{clear:both}'
             . '.sign{font-family:"Dancing Script",cursive;font-size:1.6em;line-height:1.1}</style>'
             // One sheet, always: the text shrinks until it fits (long item titles, several items in one parcel).
             . '<script>function fit(){var s=document.querySelector(".sheet"),size=parseFloat(getComputedStyle(s).fontSize);'
             . 'while(s.scrollHeight>s.clientHeight&&size>5){size-=.5;s.style.fontSize=size+"px";}print();}</script></head>'
-            . '<body onload="document.fonts.ready.then(fit)"><div class="sheet"><img src="' . esc_attr($qr) . '" alt=""><h1>' . esc_html($words['thanks']) . '</h1>'
-            . '<ul>' . $items . '</ul><p>' . esc_html($words['docs']) . '<br><strong>' . esc_html($site) . '</strong></p>'
-            . ($project === '' ? '' : '<p class="project"><img src="' . esc_attr((new QRCode(new QROptions(['outputType' => 'svg', 'outputBase64' => true])))->render($project)) . '" alt="">'
-                . esc_html($words['project']) . '<br><strong>' . esc_html($project) . '</strong></p>')
-            . '<p><small>' . esc_html($words['private']) . '<br>' . esc_html(self::reference($ids, $seller, $words)) . '</small></p>'
-            . '<p class="sign">' . esc_html($words['enjoy']) . '<br>SFA</p></div></body></html>';
+            . '<body onload="document.fonts.ready.then(fit)"><div class="sheet"><img src="' . esc_attr($parts['codes'][0]['code']) . '" alt=""><h1>' . esc_html($parts['thanks']) . '</h1>'
+            . '<ul>' . $items . '</ul>' . $codes
+            . '<p><small>' . esc_html($parts['private']) . '<br>' . esc_html($parts['reference']) . '</small></p>'
+            . '<p class="sign">' . esc_html($parts['enjoy']) . '<br>' . esc_html($parts['sign']) . '</p></div></body></html>';
     }
 
     /**
      * D-1595: the insert's parts for the browser, which draws them as one picture for the print service (assets/insert-picture.js);
-     * the same words and codes as insert(), which stays the print where no workplace printer is set.
+     * the same parts make insert(), which stays the print where no workplace printer is set. D-1690: `codes` holds one QR code
+     * per instructions address, the first drawn at the top; without any, the site.
      *
      * @param non-empty-list<OpenShipment> $parcel
-     * @return array{format: string, width: int, height: int, thanks: string, items: list<string>, docs: string, site: string, site_code: string, project: string, project_text: string, project_code: string, private: string, reference: string, enjoy: string, sign: string, caption: string, title: string}
+     * @param list<array{item: string, address: string}> $guides
+     * @return array{format: string, width: int, height: int, thanks: string, items: list<string>, codes: non-empty-list<array{text: string, address: string, code: string}>, private: string, reference: string, enjoy: string, sign: string, caption: string, title: string}
      */
-    public function insertParts(array $parcel, string $format, string $seller, string $project = ''): array
+    public function insertParts(array $parcel, string $format, string $seller, array $guides = []): array
     {
         $ids = array_map(static fn (OpenShipment $sale): string => $sale->orderId, $parcel);
-        $site = home_url('/');
-        $words = InsertText::for($parcel[0]->country);
+        $words = InsertWords::for($parcel[0]->country);
         $items = [];
 
         foreach ($parcel as $sale) {
@@ -683,6 +691,13 @@ final class ShippingScreen
             }
         }
 
+        $codes = [];
+
+        foreach ($guides as $guide) {
+            $codes[] = ['text' => $guide['item'] === '' ? $words['project'] : sprintf($words['guide'], $guide['item']), 'address' => $guide['address']];
+        }
+
+        $codes = $codes === [] ? [['text' => $words['docs'], 'address' => home_url('/')]] : $codes;
         $label = $format === Settings::INSERT_LABEL;
 
         return [
@@ -691,12 +706,7 @@ final class ShippingScreen
             'height'       => $label ? 100 : 148,
             'thanks'       => $words['thanks'],
             'items'        => $items,
-            'docs'         => $words['docs'],
-            'site'         => $site,
-            'site_code'    => (new QRCode(new QROptions(['outputType' => 'svg', 'outputBase64' => true])))->render($site),
-            'project'      => $project,
-            'project_text' => $words['project'],
-            'project_code' => $project === '' ? '' : (new QRCode(new QROptions(['outputType' => 'svg', 'outputBase64' => true])))->render($project),
+            'codes'        => array_map(static fn (array $code): array => $code + ['code' => (new QRCode(new QROptions(['outputType' => 'svg', 'outputBase64' => true])))->render($code['address'])], $codes),
             'private'      => $words['private'],
             'reference'    => self::reference($ids, $seller, $words),
             'enjoy'        => $words['enjoy'],
@@ -705,6 +715,31 @@ final class ShippingScreen
             /* translators: %s: eBay order numbers */
             'title'        => sprintf(__('Insert %s', 'taxebay'), implode(', ', $ids)),
         ];
+    }
+
+    /**
+     * D-1690: what the sales module knows about these orders' instructions — one call for the whole list (CD-7); without the
+     * sales module, nothing.
+     *
+     * @param list<string> $orderIds
+     * @return array<string, list<array{item: string, addresses: list<string>}>>
+     */
+    public static function guidesOf(array $orderIds): array
+    {
+        $found = $orderIds === [] ? [] : apply_filters(self::INSTRUCTIONS, [], $orderIds);
+        $out = [];
+
+        foreach (is_array($found) ? $found : [] as $order => $items) {
+            foreach (is_array($items) ? $items : [] as $entry) {
+                $addresses = array_values(array_filter(array_map('strval', (array) ($entry['addresses'] ?? [])), static fn (string $address): bool => wp_http_validate_url($address) !== false));
+
+                if ($addresses !== []) {
+                    $out[(string) $order][] = ['item' => (string) ($entry['item'] ?? ''), 'addresses' => $addresses];
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**
