@@ -47,7 +47,17 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.99';
+    public const VERSION    = '0.0.100';
+
+    /**
+     * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
+     * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
+     *
+     * D-1409, D-1415: the shared parser frame, HTTP block, ListPage::acting, ListPage::date/money/button (0.2.174, D-1500); the rights table
+     * (0.2.237, D-1585); every button through ListPage::button/iconButton (0.2.305, D-1661).
+     */
+    public const MIN_MODELLER = '0.2.305';
+
     /** The eBay connection is set up in the configuration (D-1585); the shipping page and its acts are shipping. */
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;
 
@@ -81,12 +91,14 @@ final class Plugin
         // D-1500: the German texts in languages/ — WordPress finds a plugin's own folder only when asked.
         add_action('init', static fn () => load_plugin_textdomain('taxebay', false, dirname(plugin_basename(dirname(__DIR__, 2) . '/wp-tax-api-ebay.php')) . '/languages'), 1);
 
-        // D-1409, D-1415: this release stands on the modeller 0.2.174 (shared parser frame, HTTP block, ListPage::acting; ListPage::date/money/button,
-        // D-1500), the rights table on 0.2.237 (D-1585), every button through ListPage::button/iconButton on 0.2.305 (D-1661); an older
-        // one says so — asked by version, not by loading its classes (D-1187).
+        // An older modeller than MIN_MODELLER says so — asked by version, not by loading its classes (D-1187).
         add_action('admin_notices', static function (): void {
-            if (class_exists(\Taxmod\WordPress\Plugin::class, false) && version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.305', '<')) {
-                print '<div class="notice notice-warning"><p><strong>Taxmod eBay:</strong> ' . esc_html__('needs the Taxonomy Modeller 0.2.305 or later.', 'taxebay') . '</p></div>';
+            if (class_exists(\Taxmod\WordPress\Plugin::class, false) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MIN_MODELLER, '<')) {
+                print '<div class="notice notice-warning"><p><strong>Taxmod eBay:</strong> ' . esc_html(sprintf(
+                    /* translators: %s: the oldest Taxonomy Modeller version this release needs */
+                    __('needs the Taxonomy Modeller %s or later.', 'taxebay'),
+                    self::MIN_MODELLER
+                )) . '</p></div>';
             }
         });
         add_action('admin_menu', $plugin->registerMenu(...), 20);
