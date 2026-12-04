@@ -1,0 +1,168 @@
+<?php declare(strict_types=1);
+
+namespace TaxEbay\WordPress;
+
+use TaxEbay\Core\Api\EbayApiException;
+use TaxEbay\Core\Listing\InventoryClient;
+use TaxEbay\Core\Listing\Listing;
+use TaxEbay\Core\Listing\ListingText;
+
+/**
+ * INF-074, D-977: listing an offer is the sales module's process (D-1632); this module only talks to eBay. The sales module
+ * asks through filters, each answering what came in when another callback answered first:
+ *
+ * - `taxmod_ebay_listing_ready` → '' when listing works, else why not;
+ * - `taxmod_ebay_listing_check` (`['text' => …]`) → the parts eBay would refuse (D-1690: no addresses);
+ * - `taxmod_ebay_listing_prepare` (`['record', 'title', 'text', 'quantity', 'price', 'postage', 'images', 'category']`) →
+ *   `['offer_id', 'category']`: item and offer at eBay, unpublished;
+ * - `taxmod_ebay_listing_publish` (`['offer_id']`) → `['listing_id']`, only for administrators and within the day's limit (D-978);
+ * - `taxmod_ebay_listing_end` (`['offer_id']`) → true: the listing ends, the offer stays;
+ * - `taxmod_ebay_listing_delete` (`['offer_id', 'record']`) → true: a prepared offer taken back (D-1611).
+ *
+ * A failure answers a WP_Error with a message fit to show.
+ */
+final class Listings
+{
+    public const READY = 'taxmod_ebay_listing_ready';
+    public const CHECK = 'taxmod_ebay_listing_check';
+    public const PREPARE = 'taxmod_ebay_listing_prepare';
+    public const PUBLISH = 'taxmod_ebay_listing_publish';
+    public const END = 'taxmod_ebay_listing_end';
+    public const DELETE = 'taxmod_ebay_listing_delete';
+
+    /** D-978: listing is for administrators only — the right to configure Taxmod (D-1585), as the eBay connection itself. */
+    public const RIGHT = \Taxmod\WordPress\Rights::CONFIGURE;
+
+    public static function boot(): void
+    {
+        add_filter(self::READY, static fn (mixed $previous): mixed => is_string($previous) ? $previous : self::notReady(), 10, 1);
+        add_filter(self::CHECK, static fn (mixed $previous, mixed $args): mixed => is_array($previous) ? $previous
+            : ListingText::offending(is_array($args) ? (string) ($args['text'] ?? '') : ''), 10, 2);
+        add_filter(self::PREPARE, static fn (mixed $previous, mixed $args): mixed => $previous !== null ? $previous : self::safely(static fn (): array => self::prepare(is_array($args) ? $args : [])), 10, 2);
+        add_filter(self::PUBLISH, static fn (mixed $previous, mixed $args): mixed => $previous !== null ? $previous : self::safely(static fn (): array => self::publish(is_array($args) ? $args : [])), 10, 2);
+        add_filter(self::END, static fn (mixed $previous, mixed $args): mixed => $previous !== null ? $previous : self::safely(static function () use ($args): bool {
+            self::client()->withdraw(Plugin::listingToken(), self::offerId($args));
+
+            return true;
+        }), 10, 2);
+        add_filter(self::DELETE, static fn (mixed $previous, mixed $args): mixed => $previous !== null ? $previous : self::safely(static function () use ($args): bool {
+            self::client()->delete(Plugin::listingToken(), self::offerId($args), 'taxmod-' . (int) (is_array($args) ? ($args['record'] ?? 0) : 0));
+
+            return true;
+        }), 10, 2);
+    }
+
+    /** '' when an offer can be listed, else the reason, fit to show. */
+    public static function notReady(): string
+    {
+        return match (true) {
+            Settings::appKeys() === null    => __('eBay: the app keys are missing.', 'taxebay'),
+            Settings::connection() === null => __('eBay: not connected yet.', 'taxebay'),
+            ! Settings::canList()           => __('eBay: listing needs new rights – press «Connect again» in the eBay settings.', 'taxebay'),
+            default                         => '',
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array{offer_id: string, category: string}
+     */
+    private static function prepare(array $args): array
+    {
+        self::mayList();
+        $text      = (string) ($args['text'] ?? '');
+        $offending = ListingText::offending($text . "\n" . (string) ($args['title'] ?? ''));
+
+        if ($offending !== []) {
+            /* translators: %s: the addresses found in the text */
+            throw new EbayApiException(sprintf(__('eBay allows no addresses in an offer (D-1690): %s', 'taxebay'), implode(', ', $offending)));
+        }
+
+        $listing = new Listing(
+            (int) ($args['record'] ?? 0),
+            trim((string) ($args['title'] ?? '')),
+            ListingText::html($text),
+            (int) ($args['quantity'] ?? 0),
+            (float) ($args['price'] ?? 0),
+            isset($args['postage']) && $args['postage'] !== null && $args['postage'] !== '' ? (float) $args['postage'] : null,
+            array_values(array_filter(array_map('strval', (array) ($args['images'] ?? [])), static fn (string $url): bool => str_starts_with($url, 'https://'))),
+        );
+
+        if ($listing->record <= 0 || $listing->title === '' || $listing->price <= 0) {
+            throw new EbayApiException(__('eBay: an offer needs a record, a title and a price.', 'taxebay'));
+        }
+
+        $token    = Plugin::listingToken();
+        $client   = self::client();
+        $settings = Settings::listing();
+        $category = trim((string) ($args['category'] ?? ''));
+        $category = $category !== '' ? $category : $client->suggestCategory($token, $listing->title);
+
+        if ($category === '') {
+            throw new EbayApiException(__('eBay suggested no category for this title: enter the category number at the offer.', 'taxebay'));
+        }
+
+        $location = $client->location($token, $settings['postal_code'], $settings['city']);
+        $policies = $client->policies($token, ['fulfillment' => $settings['fulfillment'], 'payment' => $settings['payment'], 'return' => $settings['return']]);
+
+        return ['offer_id' => $client->prepare($token, $listing, $location, $category, $policies), 'category' => $category];
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array{listing_id: string}
+     */
+    private static function publish(array $args): array
+    {
+        self::mayList();
+        $today = current_time('Y-m-d');
+
+        if (Settings::listedToday($today) >= Settings::listing()['limit']) {
+            /* translators: %d: the day's limit */
+            throw new EbayApiException(sprintf(__('Today\'s limit of %d new listings is reached (D-978); change it in the eBay settings.', 'taxebay'), Settings::listing()['limit']));
+        }
+
+        $listing = self::client()->publish(Plugin::listingToken(), self::offerId($args));
+        Settings::countListed($today);
+
+        return ['listing_id' => $listing];
+    }
+
+    private static function mayList(): void
+    {
+        if (! current_user_can(self::RIGHT)) {
+            throw new EbayApiException(__('Only administrators may list offers at eBay (D-978).', 'taxebay'));
+        }
+
+        $why = self::notReady();
+
+        if ($why !== '') {
+            throw new EbayApiException($why);
+        }
+    }
+
+    private static function offerId(mixed $args): string
+    {
+        $id = is_array($args) ? trim((string) ($args['offer_id'] ?? '')) : '';
+
+        return $id !== '' ? $id : throw new EbayApiException(__('eBay: the offer has no offer id yet – prepare it first.', 'taxebay'));
+    }
+
+    private static function client(): InventoryClient
+    {
+        return new InventoryClient((Settings::appKeys() ?? throw new EbayApiException(__('The app keys are missing.', 'taxebay')))->environment, ApiTransport::budgeted());
+    }
+
+    private static function safely(\Closure $work): mixed
+    {
+        try {
+            return $work();
+        } catch (EbayApiException $e) {
+            return new \WP_Error('taxebay_listing', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('Taxmod eBay listing: ' . $e->getMessage());
+
+            return new \WP_Error('taxebay_listing', __('eBay: listing failed, see the error log.', 'taxebay'));
+        }
+    }
+}

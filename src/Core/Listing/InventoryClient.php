@@ -1,0 +1,217 @@
+<?php declare(strict_types=1);
+
+namespace TaxEbay\Core\Listing;
+
+use TaxEbay\Core\Api\EbayApiException;
+use TaxEbay\Core\Api\Environment;
+use Taxmod\Core\Http\HttpRequest;
+use Taxmod\Core\Http\HttpResponse;
+use Taxmod\Core\Http\HttpTransport;
+
+/**
+ * Lists his offers through the Sell Inventory API (verkauf.md §3, D-977): «prepare» writes the inventory item and an
+ * unpublished offer, «publish» lists it, «withdraw» ends it, «delete» takes a prepared offer back (D-1611). Needs the scopes
+ * sell.inventory and sell.account; the business policies come from his account.
+ *
+ * ⚠️ Field names follow eBay's documentation; not measured against a live account yet.
+ */
+final class InventoryClient
+{
+    public const MARKETPLACE = 'EBAY_DE';
+    /** eBay's category tree of ebay.de. */
+    private const TREE = '77';
+    public const LOCATION = 'taxmod';
+
+    public function __construct(
+        private readonly Environment $environment,
+        private readonly HttpTransport $http,
+    ) {
+    }
+
+    /**
+     * Writes the item and creates or updates its offer, unpublished.
+     *
+     * @param array{fulfillment: string, payment: string, return: string} $policies
+     * @return string eBay's offer id
+     */
+    public function prepare(string $token, Listing $listing, string $location, string $categoryId, array $policies): string
+    {
+        $this->expect($this->send($token, 'PUT', '/sell/inventory/v1/inventory_item/' . rawurlencode($listing->sku()), $listing->inventoryItem()), [200, 201, 204], 'Writing the item ' . $listing->sku());
+
+        $body     = $listing->offer(self::MARKETPLACE, $location, $categoryId, $policies);
+        $existing = $this->offerOf($token, $listing->sku());
+
+        if ($existing !== null) {
+            $this->expect($this->send($token, 'PUT', '/sell/inventory/v1/offer/' . rawurlencode($existing), $body), [200, 204], 'Updating the offer ' . $existing);
+
+            return $existing;
+        }
+
+        $answer = $this->expect($this->send($token, 'POST', '/sell/inventory/v1/offer', $body), [200, 201], 'Creating the offer');
+        $offer  = (string) ($answer['offerId'] ?? '');
+
+        return $offer !== '' ? $offer : throw new EbayApiException('Creating the offer: eBay named no offer id');
+    }
+
+    /** @return string the listing's number at eBay */
+    public function publish(string $token, string $offerId): string
+    {
+        $answer  = $this->expect($this->send($token, 'POST', '/sell/inventory/v1/offer/' . rawurlencode($offerId) . '/publish'), [200], 'Listing the offer ' . $offerId);
+        $listing = (string) ($answer['listingId'] ?? '');
+
+        return $listing !== '' ? $listing : throw new EbayApiException('Listing the offer: eBay named no listing');
+    }
+
+    /** Ends the listing; the offer stays, unpublished, and can be listed again. */
+    public function withdraw(string $token, string $offerId): void
+    {
+        $this->expect($this->send($token, 'POST', '/sell/inventory/v1/offer/' . rawurlencode($offerId) . '/withdraw'), [200, 204], 'Ending the offer ' . $offerId);
+    }
+
+    /** Takes back an unpublished offer and its item (D-1611); one that is gone already counts as taken back. */
+    public function delete(string $token, string $offerId, string $sku): void
+    {
+        $this->expect($this->send($token, 'DELETE', '/sell/inventory/v1/offer/' . rawurlencode($offerId)), [200, 204, 404], 'Deleting the offer ' . $offerId);
+        $this->expect($this->send($token, 'DELETE', '/sell/inventory/v1/inventory_item/' . rawurlencode($sku)), [200, 204, 404], 'Deleting the item ' . $sku);
+    }
+
+    /** The quantity of a listed offer (verkauf.md §2 step 3); 0 is refused by eBay — end the offer instead. */
+    public function updateQuantity(string $token, string $sku, string $offerId, int $quantity): void
+    {
+        $this->expect($this->send($token, 'POST', '/sell/inventory/v1/bulk_update_price_quantity', ['requests' => [[
+            'sku' => $sku,
+            'shipToLocationAvailability' => ['quantity' => $quantity],
+            'offers' => [['offerId' => $offerId, 'availableQuantity' => $quantity]],
+        ]]]), [200], 'Changing the quantity of ' . $sku);
+    }
+
+    public function offerOf(string $token, string $sku): ?string
+    {
+        $response = $this->send($token, 'GET', '/sell/inventory/v1/offer?' . http_build_query(['sku' => $sku, 'marketplace_id' => self::MARKETPLACE], '', '&', PHP_QUERY_RFC3986));
+
+        if ($response->status === 404) {
+            return null;
+        }
+
+        $answer = $this->expect($response, [200], 'Reading the offer of ' . $sku);
+        $offer  = (string) ($answer['offers'][0]['offerId'] ?? '');
+
+        return $offer === '' ? null : $offer;
+    }
+
+    /** His first inventory location, or one created from the postal code (once). */
+    public function location(string $token, string $postalCode, string $city): string
+    {
+        $answer = $this->expect($this->send($token, 'GET', '/sell/inventory/v1/location?limit=20'), [200], 'Reading the item locations');
+
+        foreach ((array) ($answer['locations'] ?? []) as $location) {
+            $key = (string) ($location['merchantLocationKey'] ?? '');
+
+            if ($key !== '' && strtoupper((string) ($location['merchantLocationStatus'] ?? 'ENABLED')) === 'ENABLED') {
+                return $key;
+            }
+        }
+
+        if (trim($postalCode) === '') {
+            throw new EbayApiException('No item location at eBay yet: enter the postal code in the eBay settings.');
+        }
+
+        $this->expect($this->send($token, 'POST', '/sell/inventory/v1/location/' . self::LOCATION, [
+            'location'      => ['address' => array_filter(['postalCode' => trim($postalCode), 'city' => trim($city), 'country' => 'DE'])],
+            'locationTypes' => ['WAREHOUSE'],
+            'name'          => 'Taxmod',
+            'merchantLocationStatus' => 'ENABLED',
+        ]), [200, 201, 204], 'Creating the item location');
+
+        return self::LOCATION;
+    }
+
+    /**
+     * His business policies: by name where a part of the name is given, else the default one, else the first.
+     *
+     * @param array{fulfillment?: string, payment?: string, return?: string} $names
+     * @return array{fulfillment: string, payment: string, return: string}
+     */
+    public function policies(string $token, array $names = []): array
+    {
+        $out = [];
+
+        foreach (['fulfillment' => 'fulfillmentPolicies', 'payment' => 'paymentPolicies', 'return' => 'returnPolicies'] as $kind => $list) {
+            $answer   = $this->expect($this->send($token, 'GET', '/sell/account/v1/' . $kind . '_policy?marketplace_id=' . self::MARKETPLACE), [200], 'Reading the ' . $kind . ' policies');
+            $out[$kind] = self::choose((array) ($answer[$list] ?? []), $kind . 'PolicyId', (string) ($names[$kind] ?? ''))
+                ?? throw new EbayApiException(sprintf('No %s policy in the eBay account: create one under «Geschäftsrichtlinien».', $kind));
+        }
+
+        return $out;
+    }
+
+    /** eBay's suggestion of a category for a title on ebay.de; '' when it has none. */
+    public function suggestCategory(string $token, string $title): string
+    {
+        $response = $this->send($token, 'GET', '/commerce/taxonomy/v1/category_tree/' . self::TREE . '/get_category_suggestions?' . http_build_query(['q' => mb_substr($title, 0, 80)], '', '&', PHP_QUERY_RFC3986));
+
+        if ($response->status !== 200) {
+            return '';
+        }
+
+        return (string) ($response->json()['categorySuggestions'][0]['category']['categoryId'] ?? '');
+    }
+
+    /**
+     * @param list<array<string, mixed>> $policies
+     */
+    private static function choose(array $policies, string $idKey, string $name): ?string
+    {
+        if ($name !== '') {
+            foreach ($policies as $policy) {
+                if (mb_stripos((string) ($policy['name'] ?? ''), $name) !== false) {
+                    return (string) $policy[$idKey];
+                }
+            }
+        }
+
+        foreach ($policies as $policy) {
+            foreach ((array) ($policy['categoryTypes'] ?? []) as $type) {
+                if (! empty($type['default'])) {
+                    return (string) $policy[$idKey];
+                }
+            }
+        }
+
+        return isset($policies[0][$idKey]) ? (string) $policies[0][$idKey] : null;
+    }
+
+    /** @param array<string, mixed>|null $body */
+    private function send(string $token, string $method, string $path, ?array $body = null): HttpResponse
+    {
+        $headers = [
+            'Authorization'           => 'Bearer ' . $token,
+            'Accept'                  => 'application/json',
+            'Content-Language'        => 'de-DE',
+            'X-EBAY-C-MARKETPLACE-ID' => self::MARKETPLACE,
+        ];
+
+        if ($body !== null) {
+            $headers['Content-Type'] = 'application/json';
+        }
+
+        return $this->http->send(new HttpRequest($method, $this->environment->apiHost() . $path, $headers, $body === null ? '' : (string) json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
+    }
+
+    /**
+     * @param list<int> $ok
+     * @return array<string, mixed>
+     */
+    private function expect(HttpResponse $response, array $ok, string $what): array
+    {
+        if (! in_array($response->status, $ok, true)) {
+            if ($response->status === 403 || $response->status === 401) {
+                throw new EbayApiException($what . ': eBay refused (HTTP ' . $response->status . '). Connect again in the eBay settings, so the module may list offers.');
+            }
+
+            throw EbayApiException::fromResponse($what, $response);
+        }
+
+        return $response->json();
+    }
+}

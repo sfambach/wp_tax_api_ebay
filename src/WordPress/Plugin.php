@@ -47,7 +47,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.100';
+    public const VERSION    = '0.0.101';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
@@ -123,6 +123,8 @@ final class Plugin
         add_action('admin_menu', $plugin->registerShippingPage(...), 21);
         // D-1258: the Warenausgang's overview opens with the process bar of the stages this module owns until wp_tax_log_sales takes them.
         add_filter('taxmod_logistics_process_bar', self::processBar(...), 10, 2);
+        // INF-074, D-977: the sales module lists offers through these filters; the process stays there (D-1632).
+        Listings::boot();
 
         // ⚠️ *Only where admin-post.php answers: `ShippingScreen::…` alone compiled the 38 KB shipping page on every page view (D-1187).
         // boot() itself runs on plugins_loaded, after the modeller has loaded; a second plugins_loaded hook added here never ran
@@ -297,7 +299,7 @@ final class Plugin
 
         try {
             $http = ApiTransport::budgeted();
-            $tokens = (new TokenClient($keys, $http))->refresh(Settings::vault()->open($connection['refresh']), time());
+            $tokens = (new TokenClient($keys, $http))->refresh(Settings::vault()->open($connection['refresh']), time(), $connection['scopes'] ?? null);
 
             /* translators: %s: eBay user name */
             return sprintf(__('✓ Connection works: eBay knows this site as %s.', 'taxebay'), (new IdentityClient($keys->environment, $http))->username($tokens->accessToken));
@@ -323,7 +325,7 @@ final class Plugin
 
         try {
             $http = ApiTransport::budgeted();
-            $token = (new TokenClient($keys, $http))->refresh(Settings::vault()->open($connection['refresh']), time())->accessToken;
+            $token = (new TokenClient($keys, $http))->refresh(Settings::vault()->open($connection['refresh']), time(), $connection['scopes'] ?? null)->accessToken;
             $now = new DateTimeImmutable('now');
             $orders = (new PurchasesClient($keys->environment, $http))
                 ->ordersCreatedBetween($token, $now->modify('-' . (PurchasesClient::MAX_DAYS_BACK - 1) . ' days'), $now);
@@ -1340,6 +1342,12 @@ final class Plugin
         return new ShippingClient((Settings::appKeys() ?? throw new EbayApiException(__('The app keys are missing.', 'taxebay')))->environment, ApiTransport::budgeted());
     }
 
+    /** INF-074: the access token for {@see Listings}, the same as every other call of the module. */
+    public static function listingToken(): string
+    {
+        return self::accessToken();
+    }
+
     private static function accessToken(): string
     {
         $keys = Settings::appKeys() ?? throw new EbayApiException(__('The app keys are missing.', 'taxebay'));
@@ -1357,7 +1365,7 @@ final class Plugin
             }
         }
 
-        $tokens = (new TokenClient($keys, ApiTransport::budgeted()))->refresh(Settings::vault()->open($connection['refresh']), time());
+        $tokens = (new TokenClient($keys, ApiTransport::budgeted()))->refresh(Settings::vault()->open($connection['refresh']), time(), $connection['scopes'] ?? null);
         $lifetime = $tokens->accessExpiresAt - time() - 300;
 
         if ($lifetime > 0) {
@@ -1384,6 +1392,19 @@ final class Plugin
     private static function saveKeys(array $post): bool
     {
         $field = static fn (string $name): string => is_string($post[$name] ?? null) ? trim(sanitize_text_field($post[$name])) : '';
+        if (is_array($post['taxebay_listing'] ?? null)) {
+            $l    = array_map(static fn (mixed $v): string => is_string($v) ? trim(sanitize_text_field($v)) : '', $post['taxebay_listing']);
+            $trim = static fn (string $v): string => trim(str_replace("\u{00A0}", ' ', $v));
+            Settings::saveListing([
+                'postal_code' => $trim($l['postal_code'] ?? ''),
+                'city'        => $trim($l['city'] ?? ''),
+                'fulfillment' => $trim($l['fulfillment'] ?? ''),
+                'payment'     => $trim($l['payment'] ?? ''),
+                'return'      => $trim($l['return'] ?? ''),
+                'limit'       => max(1, (int) $trim($l['limit'] ?? '')),
+            ]);
+        }
+
         if (isset($post['taxebay_insert_format'])) {
             Settings::saveInsertFormat(sanitize_key($field('taxebay_insert_format')));
         }

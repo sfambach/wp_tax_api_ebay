@@ -85,7 +85,7 @@ final class SettingsScreen
             \Taxmod\WordPress\Admin\ListPage::date($connection['connected_at']) ?: $connection['connected_at'],
             $connection['refresh_expires'] > 0 ? \Taxmod\WordPress\Admin\ListPage::date($connection['refresh_expires']) : '?'
         )) . '</p>'
-            . (Settings::needsReconnect() ? '<p class="notice notice-warning inline">' . esc_html__('The module asks for more rights since your consent (shipping). Press «Connect again».', 'taxebay') . '</p>' : '')
+            . (Settings::needsReconnect() ? '<p class="notice notice-warning inline">' . esc_html__('The module asks for more rights since your consent (listing offers). Press «Connect again».', 'taxebay') . '</p>' : '')
             . '<p>' . (self::sharedLayout() ? '' : $this->action('taxebay_check', __('Test connection', 'taxebay'), true) . ' ')
             . $this->action('taxebay_connect', __('Connect again', 'taxebay'), false) . ' '
             . $this->action('taxebay_disconnect', __('Disconnect', 'taxebay'), false) . '</p>';
@@ -94,7 +94,27 @@ final class SettingsScreen
     /** The rest of the tab under the shared layout (D-981): eBay's deletion notice and the purchases. */
     public function settings(): string
     {
-        return $this->accountDeletion() . $this->purchases(false) . $this->insertFormat();
+        return $this->accountDeletion() . $this->purchases(false) . $this->insertFormat() . $this->listing();
+    }
+
+    /**
+     * INF-074: what listing an offer needs besides the offer — where it lies, which business policies (part of the name; empty =
+     * the default one), and the day's limit of new listings (D-978).
+     */
+    private function listing(): string
+    {
+        $l     = Settings::listing();
+        $field = static fn (string $name, string $label, string $value, string $note = ''): string => '<p><label>' . esc_html($label) . ' '
+            . ListPage::field(InputKind::Line, 'taxebay_listing[' . $name . ']', $value, ['note' => $note]) . '</label></p>';
+
+        return '<h3>' . esc_html__('Listing offers', 'taxebay') . '</h3>'
+            . (Settings::connection() !== null && ! Settings::canList() ? '<p class="notice notice-warning inline">' . esc_html__('Listing needs new rights: press «Connect again».', 'taxebay') . '</p>' : '')
+            . $field('postal_code', __('Item location: postal code', 'taxebay'), $l['postal_code'], __('Only used when eBay has no item location yet.', 'taxebay'))
+            . $field('city', __('Item location: city', 'taxebay'), $l['city'])
+            . $field('fulfillment', __('Shipping policy (part of its name)', 'taxebay'), $l['fulfillment'], __('Empty: the default policy of your eBay account.', 'taxebay'))
+            . $field('payment', __('Payment policy (part of its name)', 'taxebay'), $l['payment'])
+            . $field('return', __('Return policy (part of its name)', 'taxebay'), $l['return'])
+            . $field('limit', __('New listings per day', 'taxebay'), (string) $l['limit']);
     }
 
     /** Which printer the parcel insert is laid out for (page «eBay shipping»). */

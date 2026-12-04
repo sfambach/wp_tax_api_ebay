@@ -51,12 +51,16 @@ final class TokenClient
         return $tokens;
     }
 
-    public function refresh(string $refreshToken, int $now): Tokens
+    /**
+     * @param string|null $scopes the scopes he consented to; eBay refuses a refresh that asks for more, so a connection made
+     *                            before the module asked for new rights keeps working until he connects again
+     */
+    public function refresh(string $refreshToken, int $now, ?string $scopes = null): Tokens
     {
         return $this->request([
             'grant_type'    => 'refresh_token',
             'refresh_token' => $refreshToken,
-            'scope'         => Scopes::asString(),
+            'scope'         => $scopes !== null && $scopes !== '' ? $scopes : Scopes::asString(),
         ], 'Refreshing the access token', $now);
     }
 
