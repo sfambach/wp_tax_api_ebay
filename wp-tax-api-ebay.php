@@ -3,7 +3,7 @@
 /**
  * Plugin Name:       Taxmod API eBay
  * Description:       Connects the owner's eBay account and offers eBay sales and purchases as proposals for the Taxonomy Modeller; only picked items are written.
- * Version:           0.0.98
+ * Version:           0.0.99
  * Requires at least: 6.9
  * Requires PHP:      8.2
  * Author:            Stefan Fambach (SteFam), Claude (Anthropic AI)
@@ -35,12 +35,16 @@ if (! is_readable($taxebayAutoloader)) {
 
 require_once $taxebayAutoloader;
 
-// Vault, proposal format and the inbox's source contract live in the modeller since 0.1.35 (D-952, D-953).
+// Vault, proposal format and the inbox's source contract live in the modeller since 0.1.35 (D-952, D-953); without them the module stays off.
 add_action('plugins_loaded', static function (): void {
     if (! interface_exists(Taxmod\Core\Import\FetchingSource::class) || ! class_exists(Taxmod\WordPress\Import\Vault::class) || Taxmod\WordPress\Import\Vault::API < 1) {
         add_action('admin_notices', static function (): void {
             echo '<div class="notice notice-error"><p><strong>Taxmod API eBay:</strong> '
-                . esc_html__('needs the Taxonomy Modeller 0.1.35 or later — the module stays off until then.', 'taxebay')
+                . esc_html(sprintf(
+                    /* translators: %s: the oldest Taxonomy Modeller version this release needs */
+                    __('needs the Taxonomy Modeller %s or later — the module stays off until then.', 'taxebay'),
+                    TaxEbay\WordPress\Plugin::MIN_MODELLER
+                ))
                 . '</p></div>';
         });
 
