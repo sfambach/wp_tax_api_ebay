@@ -36,6 +36,11 @@ eBay connection for the [Taxonomy Modeller](https://github.com/sfambach/wp-taxon
 6. Sales not shipped yet are listed on *Taxonomy Modeller → eBay shipping* (D-976): print the insert for the parcel,
    enter carrier and tracking number, «Mark shipped» reports it to eBay. The buyer's address is read live and never
    stored. From 0.0.15 the module asks for `sell.fulfillment` (write); an older consent needs «Connect again».
+   The insert (D-1690) carries a QR code per item's instructions: the published posts («Beiträge») of the revision, board
+   or project the sold item's material was built from, found by Taxmod Sales ≥ 0.0.25 (filter `taxmod_sales_instructions`).
+   The field in the details shows the one found address; a different address typed there replaces them. Without any, the
+   insert points to the site. The listing itself carries no link. The words follow the buyer's country (German or English)
+   and are text-domain strings.
 7. A parcel lost, damaged or returned: «Send again» in its details (tabs Shipped/Received, D-1168) asks for the reason,
    the new tracking number (may follow later) and the stock lot the goods come from. The goods leave stock as a loss
    (Taxmod Stock ≥ 0.45.0), the parcel goes back to «Open», the first number stays on record and the new one is tracked
