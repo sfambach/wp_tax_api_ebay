@@ -21,6 +21,11 @@ final class Settings
     public const KEYS = 'taxmod_ebay_keys';
     public const SCHEDULE = 'taxmod_ebay_schedule';
     public const INSERT_FORMAT = 'taxmod_ebay_insert_format';
+    /** INF-074: where his offers lie (postal code, city), the policies by name, the day's limit of new listings (D-978). */
+    public const LISTING = 'taxmod_ebay_listing';
+    /** D-978: the listings published today, by date. */
+    public const LISTED_TODAY = 'taxmod_ebay_listed_today';
+    public const LISTING_LIMIT_DEFAULT = 10;
     public const STAGES = 'taxmod_ebay_stages';
     /** Tracking numbers eBay gave per order; they do not change once the label is bought. */
     public const TRACKING = 'taxmod_ebay_tracking';
@@ -132,7 +137,7 @@ final class Settings
         return Vault::for('taxebay-token');
     }
 
-    /** @return array{refresh: string, refresh_expires: int, username: string, connected_at: string}|null */
+    /** @return array{refresh: string, refresh_expires: int, username: string, connected_at: string, scopes: string}|null */
     public static function connection(): ?array
     {
         $stored = get_option(self::CONNECTION, null);
@@ -146,6 +151,7 @@ final class Settings
             'refresh_expires' => (int) ($stored['refresh_expires'] ?? 0),
             'username'        => (string) ($stored['username'] ?? ''),
             'connected_at'    => (string) ($stored['connected_at'] ?? ''),
+            'scopes'          => (string) ($stored['scopes'] ?? ''),
         ];
     }
 
@@ -161,12 +167,57 @@ final class Settings
         delete_transient(self::ACCESS_TOKEN);
     }
 
+    /** INF-074: whether his consent covers listing offers (sell.inventory, sell.account), else «Connect again». */
+    public static function canList(): bool
+    {
+        $stored = get_option(self::CONNECTION, null);
+        $scopes = is_array($stored) ? (string) ($stored['scopes'] ?? '') : '';
+
+        return str_contains($scopes, '/sell.inventory') && str_contains($scopes, '/sell.account');
+    }
+
     /** A consent given before the module asked for more rights must be renewed with «Connect again». */
     public static function needsReconnect(): bool
     {
         $stored = get_option(self::CONNECTION, null);
 
         return is_array($stored) && ($stored['scopes'] ?? '') !== \TaxEbay\Core\OAuth\Scopes::asString();
+    }
+
+    /** @return array{postal_code: string, city: string, fulfillment: string, payment: string, return: string, limit: int} */
+    public static function listing(): array
+    {
+        $stored = get_option(self::LISTING, []);
+        $stored = is_array($stored) ? $stored : [];
+        $text   = static fn (string $key): string => is_string($stored[$key] ?? null) ? $stored[$key] : '';
+
+        return [
+            'postal_code' => $text('postal_code'),
+            'city'        => $text('city'),
+            'fulfillment' => $text('fulfillment'),
+            'payment'     => $text('payment'),
+            'return'      => $text('return'),
+            'limit'       => max(1, (int) ($stored['limit'] ?? self::LISTING_LIMIT_DEFAULT)),
+        ];
+    }
+
+    /** @param array{postal_code: string, city: string, fulfillment: string, payment: string, return: string, limit: int} $listing */
+    public static function saveListing(array $listing): void
+    {
+        update_option(self::LISTING, $listing, false);
+    }
+
+    /** D-978: how many offers went live today. */
+    public static function listedToday(string $today): int
+    {
+        $stored = get_option(self::LISTED_TODAY, []);
+
+        return is_array($stored) && ($stored['day'] ?? '') === $today ? (int) ($stored['count'] ?? 0) : 0;
+    }
+
+    public static function countListed(string $today): void
+    {
+        update_option(self::LISTED_TODAY, ['day' => $today, 'count' => self::listedToday($today) + 1], false);
     }
 
     /** Size of the parcel insert: A6 sheet or 62 mm tape of his Brother QL-810W. */

@@ -52,6 +52,21 @@ the developer portal; this module stores only the eBay user name, so the exempti
 accepts a notification only when eBay's `X-EBAY-SIGNATURE` verifies (ECDSA, public key from the Notification API);
 anything else gets HTTP 412 and leaves no trace.
 
+## Listing offers (INF-074, D-977)
+
+The sales module (wp_tax_log_sales) keeps the offers and their process; this module only talks to eBay's Sell Inventory API
+through filters (`taxmod_ebay_listing_ready`, `_check`, `_prepare`, `_publish`, `_end`, `_delete`, see `src/WordPress/Listings.php`):
+
+- **Prepare** writes the inventory item (SKU `taxmod-<offer record>`) and an unpublished offer (fixed price, EBAY_DE, the
+  postage as a shipping cost override of the shipping policy).
+- **Publish** lists it — administrators only, within the day's limit (D-978, eBay settings «Neue Angebote pro Tag»).
+- **End** withdraws the listing; **Delete** takes a prepared offer back (D-1611).
+- The text is refused when it holds an address or a domain (eBay's link rule, D-1690); a project name such as
+  «owner/repo» and the word GitHub are allowed.
+- Needs the scopes `sell.inventory` and `sell.account.readonly`: press «Connect again» once. Until then the old consent keeps
+  working (the refresh asks only for the scopes consented to). The business policies come from the eBay account (by part of
+  the name, else the default); the item location from eBay, or created once from postal code and city in the settings.
+
 ## License
 
 Copyright (C) 2026 Stefan Fambach (SteFam), https://www.fambach.net — [PolyForm Noncommercial 1.0.0](LICENSE.md).
