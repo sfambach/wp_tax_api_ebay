@@ -14,6 +14,7 @@ use TaxEbay\Core\OAuth\TokenClient;
 use TaxEbay\Core\Purchases\PurchaseMapper;
 use TaxEbay\Core\Purchases\PurchasesClient;
 use TaxEbay\Core\Shipping\DhlLabelLink;
+use TaxEbay\Core\Shipping\InsertGuides;
 use TaxEbay\Core\Shipping\LabelMatch;
 use TaxEbay\Core\Shipping\OpenShipment;
 use TaxEbay\Core\Shipping\ParcelList;
@@ -46,7 +47,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.98';
+    public const VERSION    = '0.0.99';
     /** The eBay connection is set up in the configuration (D-1585); the shipping page and its acts are shipping. */
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;
 
@@ -968,16 +969,18 @@ final class Plugin
             self::fail(__('Order not open any more.', 'taxebay'));
         }
 
-        $project = isset($_GET['github']) ? esc_url_raw(wp_unslash($_GET['github']), ['https']) : '';
+        $typed = isset($_GET['github']) ? esc_url_raw(trim((string) wp_unslash($_GET['github'])), ['https']) : '';
+        // D-1690: a QR code per item's instructions, found by the sales module; a typed address replaces them.
+        $guides = InsertGuides::of(ShippingScreen::guidesOf(array_map(static fn (OpenShipment $sale): string => $sale->orderId, $sales)), $typed);
 
         // D-1595: the parts for the picture the print service prints; the page below stays the browser's print.
         if (isset($_GET['as']) && sanitize_key(wp_unslash($_GET['as'])) === 'picture') {
-            wp_send_json((new ShippingScreen())->insertParts($sales, Settings::insertFormat(), self::seller(), $project));
+            wp_send_json((new ShippingScreen())->insertParts($sales, Settings::insertFormat(), self::seller(), $guides));
         }
 
         nocache_headers();
         header('Content-Type: text/html; charset=utf-8');
-        print (new ShippingScreen())->insert($sales, Settings::insertFormat(), self::seller(), $project);
+        print (new ShippingScreen())->insert($sales, Settings::insertFormat(), self::seller(), $guides);
         exit;
     }
 

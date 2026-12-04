@@ -106,22 +106,22 @@
 			y += em * size * PT;
 		}
 
-		floated(codes.site);
+		// D-1690: one QR code per item's instructions; the first stands at the top, the others each beside its own text.
+		floated(codes[0]);
 		text(parts.thanks, 1.2, 'bold');
 		gap(0.4);
 		parts.items.forEach(function (item) { text(item, 1, '', SANS, 1.2 * size * PT, true); });
 		gap(0.4);
-		text(parts.docs, 1);
-		text(parts.site, 1, 'bold');
-		gap(0.4);
+		parts.codes.forEach(function (entry, index) {
+			if (index > 0) {
+				y = Math.max(y, floatBottom);
+				floated(codes[index]);
+			}
 
-		if (codes.project) {
-			y = Math.max(y, floatBottom);
-			floated(codes.project);
-			text(parts.project_text, 1);
-			text(parts.project, 1, 'bold');
+			text(entry.text, 1);
+			text(entry.address, 1, 'bold');
 			gap(0.4);
-		}
+		});
 
 		text(parts['private'], 0.8);
 		text(parts.reference, 0.8);
@@ -148,11 +148,10 @@
 
 	function picture(parts) {
 		return Promise.all([
-			image(parts.site_code),
-			parts.project_code ? image(parts.project_code) : null,
+			Promise.all(parts.codes.map(function (entry) { return image(entry.code); })),
 			document.fonts && document.fonts.load ? document.fonts.load('600 20px "Dancing Script"').catch(function () {}) : null,
 		]).then(function (loaded) {
-			var codes = { site: loaded[0], project: loaded[1] };
+			var codes = loaded[0];
 			var canvas = document.createElement('canvas');
 			canvas.width = Math.round(parts.width * PX);
 			canvas.height = Math.round(parts.height * PX);

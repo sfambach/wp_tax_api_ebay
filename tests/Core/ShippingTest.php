@@ -6,7 +6,7 @@ use PHPUnit\Framework\TestCase;
 use TaxEbay\Core\Api\EbayApiException;
 use TaxEbay\Core\Api\Environment;
 use Taxmod\Core\Http\HttpResponse;
-use TaxEbay\Core\Shipping\InsertText;
+use TaxEbay\Core\Shipping\BuyerLanguage;
 use TaxEbay\Core\Shipping\DhlLabelLink;
 use TaxEbay\Core\Shipping\LabelMatch;
 use TaxEbay\Core\Shipping\OpenShipment;
@@ -209,12 +209,21 @@ final class ShippingTest extends TestCase
         self::assertFalse(OpenShipment::fromOrder(['orderPaymentStatus' => 'FULLY_REFUNDED'] + self::order('F', '2026-10-27'))->paid);
     }
 
+    /** AR-2 (D-1690 package): the words are text-domain strings in the buyer's locale; German ones are translations, not code. */
     public function testInsertSpeaksTheBuyersLanguage(): void
     {
-        self::assertSame('Vielen Dank für deinen Kauf!', InsertText::for('at')['thanks']);
-        self::assertSame('Thank you for your purchase!', InsertText::for('FR')['thanks']);
-        self::assertSame('Viel Spaß damit!', InsertText::for('DE')['enjoy']);
-        self::assertSame('Seller', InsertText::for('US')['seller']);
+        $root = dirname(__DIR__, 2);
+        $german = (include $root . '/languages/taxebay-de_DE.l10n.php')['messages'];
+        $words = (string) file_get_contents($root . '/src/WordPress/InsertWords.php');
+
+        self::assertSame(BuyerLanguage::GERMAN, BuyerLanguage::of('at'));
+        self::assertSame(BuyerLanguage::ENGLISH, BuyerLanguage::of('FR'));
+        self::assertSame(BuyerLanguage::GERMAN, BuyerLanguage::of('DE'));
+        self::assertSame('Vielen Dank für deinen Kauf!', $german['Thank you for your purchase!']);
+        self::assertSame('Viel Spaß damit!', $german['Have fun with it!']);
+        self::assertSame('Anleitung zu %s:', $german['Instructions for %s:']);
+        self::assertStringContainsString('switch_to_locale(BuyerLanguage::of($countryCode))', $words);
+        self::assertFileDoesNotExist($root . '/src/Core/Shipping/InsertText.php');
         self::assertSame('DE', OpenShipment::fromOrder(self::order('A', '2026-10-20'))->country);
     }
 }
