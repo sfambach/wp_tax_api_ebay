@@ -1418,7 +1418,8 @@ final class Plugin
             return true;
         }
 
-        Settings::saveKeys($field('taxebay_client_id'), $field('taxebay_client_secret'), $field('taxebay_runame'), isset($post['taxebay_sandbox']));
+        // The flag field always sends «0» beside the box (InputKind::Flag), so only «1» means sandbox.
+        Settings::saveKeys($field('taxebay_client_id'), $field('taxebay_client_secret'), $field('taxebay_runame'), $field('taxebay_sandbox') === '1');
 
         return Settings::appKeys() !== null;
     }

@@ -21,6 +21,23 @@ final class Scopes
         ];
     }
 
+    /**
+     * What a connection made before INF-074 consented to: it stored no scopes, and eBay refuses a refresh that asks for more —
+     * so it refreshes with these until «Connect again».
+     *
+     * @return list<string>
+     */
+    public static function before(): array
+    {
+        return array_slice(self::all(), 0, 4);
+    }
+
+    /** The scopes a stored connection refreshes with: what it names, else those of {@see self::before()}. */
+    public static function consented(?string $stored): string
+    {
+        return $stored !== null && trim($stored) !== '' ? $stored : implode(' ', self::before());
+    }
+
     public static function asString(): string
     {
         return implode(' ', self::all());
