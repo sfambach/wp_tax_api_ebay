@@ -80,6 +80,10 @@ final class CallBudgetTest extends TestCase
             'https://api.sandbox.ebay.com/ws/api.dll'                      => 'trading',
             'https://api.ebay.com/sell/fulfillment/v1/order?limit=200'     => 'fulfillment',
             'https://api.ebay.com/post-order/v2/inquiry/search?order_id=1' => 'postorder',
+            'https://api.ebay.com/sell/inventory/v1/offer?sku=taxmod-1'    => 'inventory',
+            'https://api.ebay.com/sell/account/v1/payment_policy'          => 'account',
+            'https://api.ebay.com/commerce/taxonomy/v1/category_tree/77'   => 'taxonomy',
+            'https://api.ebay.com/buy/browse/v1/item/get_item_by_legacy_id?legacy_item_id=123456789012' => 'browse',
         ] as $url => $family) {
             self::assertSame($family, CallBudget::family($url));
         }

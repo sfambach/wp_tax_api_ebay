@@ -23,6 +23,10 @@ final class CallBudget implements HttpTransport
         'finances'    => 1_500,  // Finances API: 15,000
         'notification' => 200,   // Notification API, public key: 10,000 — a forged signature must not burn it
         'postorder'   => 500,    // Post-Order API, inquiries and cases: not in eBay's table, kept low
+        'inventory'   => 5_000,  // Sell Inventory API (listing offers): 2,000,000
+        'account'     => 500,    // Sell Account API (business policies): 25,000
+        'taxonomy'    => 500,    // Taxonomy API (category suggestions): 5,000
+        'browse'      => 500,    // Browse API (status of a listing for public pages): 5,000
     ];
 
     public function __construct(
@@ -65,6 +69,10 @@ final class CallBudget implements HttpTransport
             str_contains($path, '/sell/finances/')      => 'finances',
             str_contains($path, '/commerce/notification/') => 'notification',
             str_contains($path, '/post-order/')         => 'postorder',
+            str_contains($path, '/sell/inventory/')     => 'inventory',
+            str_contains($path, '/sell/account/')       => 'account',
+            str_contains($path, '/commerce/taxonomy/')  => 'taxonomy',
+            str_contains($path, '/buy/browse/')         => 'browse',
             default => throw new EbayApiException('No call budget for ' . $path),
         };
     }
