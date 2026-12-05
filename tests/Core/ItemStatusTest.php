@@ -5,6 +5,7 @@ namespace TaxEbay\Tests\Core;
 use PHPUnit\Framework\TestCase;
 use TaxEbay\Core\Api\EbayApiException;
 use TaxEbay\Core\Api\Environment;
+use TaxEbay\Core\Listing\CachedItemStatus;
 use TaxEbay\Core\Listing\ItemStatusClient;
 use Taxmod\Core\Http\HttpResponse;
 
@@ -50,5 +51,49 @@ final class ItemStatusTest extends TestCase
     {
         $this->expectException(EbayApiException::class);
         (new ItemStatusClient(Environment::Production, new ScriptedTransport([])))->status('t', '../x', 0);
+    }
+
+    public function testFailureIsCachedTenMinutesAsUnknown(): void
+    {
+        $store = [];
+        $asked = 0;
+        $cache = new CachedItemStatus(
+            static fn (string $id): mixed => $store[$id][0] ?? false,
+            static function (string $id, string $status, int $ttl) use (&$store): void {
+                $store[$id] = [$status, $ttl];
+            },
+            static function () use (&$asked): string {
+                $asked++;
+
+                throw new EbayApiException('down');
+            },
+        );
+
+        try {
+            $cache->of('123456789012');
+            self::fail('expected the failure');
+        } catch (EbayApiException) {
+        }
+
+        self::assertSame(['unknown', 600], $store['123456789012']);
+        $again = new CachedItemStatus(static fn (string $id): mixed => $store[$id][0] ?? false, static function (): void {
+        }, static function () use (&$asked): string {
+            $asked++;
+
+            return 'active';
+        });
+        self::assertNull($again->of('123456789012'));
+        self::assertSame(1, $asked);
+    }
+
+    public function testEndedIsCachedOneDay(): void
+    {
+        $store = [];
+        $cache = new CachedItemStatus(static fn (): mixed => false, static function (string $id, string $status, int $ttl) use (&$store): void {
+            $store[$id] = [$status, $ttl];
+        }, static fn (): string => 'ended');
+
+        self::assertSame('ended', $cache->of('123456789012'));
+        self::assertSame(['ended', 86400], $store['123456789012']);
     }
 }
