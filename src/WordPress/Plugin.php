@@ -47,7 +47,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.101';
+    public const VERSION    = '0.0.102';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
@@ -1418,7 +1418,8 @@ final class Plugin
             return true;
         }
 
-        Settings::saveKeys($field('taxebay_client_id'), $field('taxebay_client_secret'), $field('taxebay_runame'), isset($post['taxebay_sandbox']));
+        // The flag field always sends «0» beside the box (InputKind::Flag), so only «1» means sandbox.
+        Settings::saveKeys($field('taxebay_client_id'), $field('taxebay_client_secret'), $field('taxebay_runame'), $field('taxebay_sandbox') === '1');
 
         return Settings::appKeys() !== null;
     }

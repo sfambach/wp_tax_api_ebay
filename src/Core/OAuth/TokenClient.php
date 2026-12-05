@@ -60,7 +60,7 @@ final class TokenClient
         return $this->request([
             'grant_type'    => 'refresh_token',
             'refresh_token' => $refreshToken,
-            'scope'         => $scopes !== null && $scopes !== '' ? $scopes : Scopes::asString(),
+            'scope'         => Scopes::consented($scopes),
         ], 'Refreshing the access token', $now);
     }
 

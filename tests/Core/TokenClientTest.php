@@ -76,6 +76,16 @@ final class TokenClientTest extends TestCase
         (new TokenClient($this->keys(), $http))->refresh('old', 0);
     }
 
+    public function testOldConnectionRefreshesWithTheScopesItConsentedTo(): void
+    {
+        $http = new ScriptedTransport([new HttpResponse(200, '{"access_token":"a","expires_in":7200}')]);
+        (new TokenClient($this->keys(), $http))->refresh('old', 0, '');
+        parse_str((string) $http->sent[0]->body, $form);
+
+        self::assertStringNotContainsString('sell.inventory', (string) $form['scope']);
+        self::assertStringContainsString('sell.fulfillment', (string) $form['scope']);
+    }
+
     public function testIdentityReadsUsername(): void
     {
         $http = new ScriptedTransport([new HttpResponse(200, '{"userId":"x","username":"stefam"}')]);
