@@ -47,7 +47,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.102';
+    public const VERSION    = '0.0.103';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
@@ -125,6 +125,8 @@ final class Plugin
         add_filter('taxmod_logistics_process_bar', self::processBar(...), 10, 2);
         // INF-074, D-977: the sales module lists offers through these filters; the process stays there (D-1632).
         Listings::boot();
+        // Public pages hide links to listings that ended (WP Usefull Blocks «UB eBay offers»).
+        ItemStatus::boot();
 
         // ⚠️ *Only where admin-post.php answers: `ShippingScreen::…` alone compiled the 38 KB shipping page on every page view (D-1187).
         // boot() itself runs on plugins_loaded, after the modeller has loaded; a second plugins_loaded hook added here never ran
