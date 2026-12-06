@@ -66,6 +66,12 @@ final class Plugin
     public const PAGE       = 'taxebay';
 
     /** The OAuth state of one user's pending consent — it plays the nonce for the return from eBay. */
+    /** Shop S2: writes the sales module's postage scale as eBay's combined shipping. */
+    public const COMBINED_SHIPPING = 'taxebay_combined_shipping';
+
+    /** Shop S2: the sales module's postage scale, `['base', 'step', 'cap']` in Euro. */
+    public const POSTAGE_SCALE = 'taxmod_sales_postage_scale';
+
     private const STATE = 'taxebay_state_';
 
     /** Messages for the next page view of one user, after a redirect. */
@@ -136,6 +142,7 @@ final class Plugin
             add_action('admin_post_taxebay_connect', $plugin->safely($plugin->handleConnect(...)));
             add_action('admin_post_taxebay_return', $plugin->safely($plugin->handleReturn(...)));
             add_action('admin_post_taxebay_check', $plugin->safely($plugin->handleCheck(...)));
+            add_action('admin_post_' . self::COMBINED_SHIPPING, $plugin->safely($plugin->handleCombinedShipping(...)));
             add_action('admin_post_taxebay_disconnect', $plugin->safely($plugin->handleDisconnect(...)));
             add_action('admin_post_taxebay_export', $plugin->safely($plugin->handleExport(...)));
             add_action('admin_post_taxebay_ship', $plugin->safely($plugin->handleShip(...)));
@@ -276,6 +283,30 @@ final class Plugin
         } catch (EbayApiException $failure) {
             /* translators: %s: eBay's answer */
             $this->notice(false, sprintf(__('Not connected: %s', 'taxebay'), $failure->getMessage()));
+        }
+
+        $this->back();
+    }
+
+    /** Shop S2: the postage scale as combined shipping rules at eBay (each further article, maximum per order). */
+    public function handleCombinedShipping(): void
+    {
+        $keys  = $this->keysOrBack(self::COMBINED_SHIPPING);
+        $scale = apply_filters(self::POSTAGE_SCALE, null);
+
+        if (! is_array($scale)) {
+            $this->notice(false, __('The sales module names no postage scale.', 'taxebay'));
+            $this->back();
+        }
+
+        try {
+            $done = (new \TaxEbay\Core\Listing\CombinedShipping($keys->environment, ApiTransport::budgeted()))
+                ->apply(self::listingToken(), (float) ($scale['step'] ?? 0), (float) ($scale['cap'] ?? 0));
+            /* translators: %s: what was written */
+            $this->notice(true, sprintf(__('✓ Combined shipping at eBay: %s.', 'taxebay'), implode('; ', $done)));
+        } catch (EbayApiException $e) {
+            /* translators: %s: reason */
+            $this->notice(false, sprintf(__('Combined shipping not written: %s', 'taxebay'), $e->getMessage()));
         }
 
         $this->back();

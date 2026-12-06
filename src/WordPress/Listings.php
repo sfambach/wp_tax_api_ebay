@@ -17,7 +17,12 @@ use TaxEbay\Core\Listing\ListingText;
  *   `['offer_id', 'category']`: item and offer at eBay, unpublished;
  * - `taxmod_ebay_listing_publish` (`['offer_id']`) → `['listing_id']`, only for administrators and within the day's limit (D-978);
  * - `taxmod_ebay_listing_end` (`['offer_id']`) → true: the listing ends, the offer stays;
- * - `taxmod_ebay_listing_delete` (`['offer_id', 'record']`) → true: a prepared offer taken back (D-1611).
+ * - `taxmod_ebay_listing_delete` (`['offer_id', 'record']`) → true: a prepared offer taken back (D-1611);
+ * - `taxmod_ebay_listing_quantity` (`['offer_id', 'record', 'quantity']`) → true: the quantity on offer (Shop S2, after a sale
+ *   on another channel); at 0 the sales module ends the listing instead.
+ *
+ * Shop S2: the module registers itself as the channel «ebay» in the sales module's `taxmod_sales_channels` — an array, so it
+ * needs no class of that module (modular, Stefan 06.12.).
  *
  * A failure answers a WP_Error with a message fit to show.
  */
@@ -29,12 +34,33 @@ final class Listings
     public const PUBLISH = 'taxmod_ebay_listing_publish';
     public const END = 'taxmod_ebay_listing_end';
     public const DELETE = 'taxmod_ebay_listing_delete';
+    public const QUANTITY = 'taxmod_ebay_listing_quantity';
+    public const CHANNELS = 'taxmod_sales_channels';
+    public const PREFIX = 'taxmod_ebay_listing_';
 
     /** D-978: listing is for administrators only — the right to configure Taxmod (D-1585), as the eBay connection itself. */
     public const RIGHT = \Taxmod\WordPress\Rights::CONFIGURE;
 
     public static function boot(): void
     {
+        add_filter(self::CHANNELS, static fn (mixed $channels): array => (is_array($channels) ? $channels : []) + ['ebay' => [
+            'label'   => 'eBay',
+            'prefix'  => self::PREFIX,
+            'address' => 'https://www.ebay.de/itm/%s',
+        ]]);
+        add_filter(self::QUANTITY, static fn (mixed $previous, mixed $args): mixed => $previous !== null ? $previous : self::safely(static function () use ($args): bool {
+            self::mayList();
+            $quantity = is_array($args) ? (int) ($args['quantity'] ?? 0) : 0;
+            $record   = is_array($args) ? (int) ($args['record'] ?? 0) : 0;
+
+            if ($quantity < 1 || $record < 1) {
+                throw new EbayApiException(__('eBay: a quantity needs the offer and at least one piece – end the offer instead.', 'taxebay'));
+            }
+
+            self::client()->updateQuantity(Plugin::listingToken(), 'taxmod-' . $record, self::offerId($args), $quantity);
+
+            return true;
+        }), 10, 2);
         add_filter(self::READY, static fn (mixed $previous): mixed => is_string($previous) ? $previous : self::notReady(), 10, 1);
         add_filter(self::CHECK, static fn (mixed $previous, mixed $args): mixed => is_array($previous) ? $previous
             : ListingText::offending(is_array($args) ? (string) ($args['text'] ?? '') : ''), 10, 2);
