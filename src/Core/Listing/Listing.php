@@ -80,8 +80,8 @@ final class Listing
         ];
     }
 
-    /** @return array{value: string, currency: string} */
-    private static function money(float $euro): array
+    /** @return array{value: string, currency: string} eBay's form of an amount in Euro (also the combined shipping, Shop S2) */
+    public static function money(float $euro): array
     {
         return ['value' => number_format($euro, 2, '.', ''), 'currency' => 'EUR'];
     }

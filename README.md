@@ -66,6 +66,13 @@ through filters (`taxmod_ebay_listing_ready`, `_check`, `_prepare`, `_publish`, 
 - Needs the scopes `sell.inventory` and `sell.account.readonly`: press «Connect again» once. Until then the old consent keeps
   working (the refresh asks only for the scopes consented to). The business policies come from the eBay account (by part of
   the name, else the default); the item location from eBay, or created once from postal code and city in the settings.
+- **Channel (Shop S2)**: the module registers itself as channel «ebay» in the sales module's `taxmod_sales_channels` (an
+  array with the filter prefix — no class of the sales module needed). `taxmod_ebay_listing_quantity` (`['offer_id', 'record',
+  'quantity']`) sets the quantity on offer after a sale on another channel (Inventory `bulk_update_price_quantity`).
+- **Combined shipping (Shop S2)**: settings › Listing offers › «Set as combined shipping at eBay» writes the sales module's
+  postage scale (`taxmod_sales_postage_scale`, e.g. +0,30 € each further article, at most 5,90 €) through the Sell Account API
+  v2 `combined_shipping_rules`: a flat rule «each additional amount» named «Taxmod Versandstaffel» and the promotional rule
+  «maximum shipping cost per order»; an existing one is updated. Only on the click.
 
 ## License
 

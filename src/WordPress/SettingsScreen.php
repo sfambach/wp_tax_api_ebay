@@ -114,7 +114,30 @@ final class SettingsScreen
             . $field('fulfillment', __('Shipping policy (part of its name)', 'taxebay'), $l['fulfillment'], __('Empty: the default policy of your eBay account.', 'taxebay'))
             . $field('payment', __('Payment policy (part of its name)', 'taxebay'), $l['payment'])
             . $field('return', __('Return policy (part of its name)', 'taxebay'), $l['return'])
-            . $field('limit', __('New listings per day', 'taxebay'), (string) $l['limit']);
+            . $field('limit', __('New listings per day', 'taxebay'), (string) $l['limit'])
+            . $this->combinedShipping();
+    }
+
+    /**
+     * Shop S2: his postage scale (kept with the offers' defaults in the sales module) as eBay's combined shipping. One click
+     * writes it; nothing happens by itself.
+     */
+    private function combinedShipping(): string
+    {
+        $scale = apply_filters(Plugin::POSTAGE_SCALE, null);
+
+        if (! is_array($scale)) {
+            return '<h4>' . esc_html__('Combined shipping', 'taxebay') . '</h4><p class="description">' . esc_html__('The postage scale comes from the sales module (Taxmod Sales from Shop S2).', 'taxebay') . '</p>';
+        }
+
+        return '<h4>' . esc_html__('Combined shipping', 'taxebay') . '</h4><p>' . esc_html(sprintf(
+            /* translators: 1: first article, 2: each further, 3: cap */
+            __('Postage scale of the sales module: %1$s for the first article (at the offer), %2$s for each further one, at most %3$s.', 'taxebay'),
+            ListPage::money((float) ($scale['base'] ?? 0)),
+            ListPage::money((float) ($scale['step'] ?? 0)),
+            (float) ($scale['cap'] ?? 0) > 0 ? ListPage::money((float) $scale['cap']) : '—'
+        )) . '</p><p>' . $this->action(Plugin::COMBINED_SHIPPING, __('Set as combined shipping at eBay', 'taxebay'), false) . '</p>'
+            . '<p class="description">' . esc_html__('Writes the rules «each additional item» and «maximum per order» to your eBay account (Sell Account API). Changed later in the sales module? Press again.', 'taxebay') . '</p>';
     }
 
     /** Which printer the parcel insert is laid out for (page «eBay shipping»). */
