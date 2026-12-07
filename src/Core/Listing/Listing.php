@@ -5,7 +5,7 @@ namespace TaxEbay\Core\Listing;
 /**
  * One offer as the sales module hands it over to be listed (INF-074, D-976): the SKU is the offer's record (`taxmod-<id>`),
  * so every eBay offer belongs to exactly one record. Prices in euro; the postage overrides the shipping policy's first
- * domestic service (D-984).
+ * domestic service; with methods chosen at the offer (Stefan 07.12.) their own policy carries the prices and nothing is overridden.
  */
 final class Listing
 {
@@ -25,6 +25,12 @@ final class Listing
         public readonly string $condition = 'NEW',
         public readonly array $aspects = [],
     ) {
+    }
+
+    /** The same listing without a postage override: the policy's own prices hold. */
+    public function withoutPostage(): self
+    {
+        return new self($this->record, $this->title, $this->description, $this->quantity, $this->price, null, $this->images, $this->categoryId, $this->condition, $this->aspects);
     }
 
     public function sku(): string
@@ -48,7 +54,8 @@ final class Listing
     }
 
     /**
-     * @param array{fulfillment: string, payment: string, return: string} $policies
+     * @param array{fulfillment: string, payment: string, return: string, domestic?: int} $policies `domestic`: how many domestic
+     *        services the shipping policy has; an override for a service it lacks is left out (eBay would refuse it)
      * @return array<string, mixed>
      */
     public function offer(string $marketplace, string $location, string $categoryId, array $policies): array
@@ -59,12 +66,10 @@ final class Listing
             'returnPolicyId'      => $policies['return'],
         ];
 
-        if ($this->postage !== null) {
-            $listingPolicies['shippingCostOverrides'] = [[
-                'priority'            => 1,
-                'shippingServiceType' => 'DOMESTIC',
-                'shippingCost'        => self::money($this->postage),
-            ]];
+        $overrides = self::overrides([1 => $this->postage], $policies['domestic'] ?? 1);
+
+        if ($overrides !== []) {
+            $listingPolicies['shippingCostOverrides'] = $overrides;
         }
 
         return [
@@ -78,6 +83,23 @@ final class Listing
             'pricingSummary'       => ['price' => self::money($this->price)],
             'merchantLocationKey'  => $location,
         ];
+    }
+
+    /**
+     * @param array<int, ?float> $costs priority → euro
+     * @return list<array<string, mixed>>
+     */
+    private static function overrides(array $costs, int $services): array
+    {
+        $out = [];
+
+        foreach ($costs as $priority => $cost) {
+            if ($cost !== null && $priority <= max(1, $services)) {
+                $out[] = ['priority' => $priority, 'shippingServiceType' => 'DOMESTIC', 'shippingCost' => self::money($cost)];
+            }
+        }
+
+        return $out;
     }
 
     /** @return array{value: string, currency: string} eBay's form of an amount in Euro (also the combined shipping, Shop S2) */

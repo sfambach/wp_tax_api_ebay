@@ -1,0 +1,203 @@
+<?php declare(strict_types=1);
+
+namespace TaxEbay\Core\Listing;
+
+use SimpleXMLElement;
+use TaxEbay\Core\Api\EbayApiException;
+use TaxEbay\Core\Api\Environment;
+use Taxmod\Core\Http\HttpRequest;
+use Taxmod\Core\Http\HttpResponse;
+use Taxmod\Core\Http\HttpTransport;
+
+/**
+ * Stefan 07.12.: a private account sees no business policies at eBay, so the module makes the shipping policy itself — the
+ * services eBay offers on ebay.de (Trading GeteBayDetails), the opt-in to business policies and the policy with up to two
+ * domestic services in his order (1. Großbrief 1,80 €, 2. with tracking 2,90 €). A policy of the same name is updated, never
+ * a second one made. Needs the scope sell.account.
+ */
+final class ShippingPolicyMaker
+{
+    private const SITE_GERMANY = '77';
+    private const COMPATIBILITY_LEVEL = '1193';
+    private const PROGRAM = 'SELLING_POLICY_MANAGEMENT';
+
+    public function __construct(
+        private readonly Environment $environment,
+        private readonly HttpTransport $http,
+    ) {
+    }
+
+    /**
+     * eBay's domestic services on ebay.de that a listing may use.
+     *
+     * @return array<string, array{name: string, carrier: string}> code → name shown and carrier
+     */
+    public function services(string $token): array
+    {
+        $response = $this->http->send(new HttpRequest('POST', $this->environment->apiHost() . '/ws/api.dll', [
+            'Content-Type'                   => 'text/xml',
+            'X-EBAY-API-CALL-NAME'           => 'GeteBayDetails',
+            'X-EBAY-API-SITEID'              => self::SITE_GERMANY,
+            'X-EBAY-API-COMPATIBILITY-LEVEL' => self::COMPATIBILITY_LEVEL,
+            'X-EBAY-API-IAF-TOKEN'           => $token,
+        ], '<?xml version="1.0" encoding="utf-8"?><GeteBayDetailsRequest xmlns="urn:ebay:apis:eBLBaseComponents"><DetailName>ShippingServiceDetails</DetailName></GeteBayDetailsRequest>'));
+
+        return self::servicesOf($response);
+    }
+
+    /** @return array<string, array{name: string, carrier: string}> */
+    public static function servicesOf(HttpResponse $response): array
+    {
+        $previous = libxml_use_internal_errors(true);
+        $xml      = simplexml_load_string($response->body, SimpleXMLElement::class, LIBXML_NONET);
+        libxml_use_internal_errors($previous);
+
+        if ($xml === false || ! in_array((string) $xml->Ack, ['Success', 'Warning'], true)) {
+            throw new EbayApiException(sprintf('Reading the shipping services: HTTP %d', $response->status));
+        }
+
+        $out = [];
+
+        foreach ($xml->ShippingServiceDetails ?? [] as $service) {
+            if ((string) $service->ValidForSellingFlow !== 'true' || (string) $service->InternationalService === 'true') {
+                continue;
+            }
+
+            $code = (string) $service->ShippingService;
+            $out[$code] = ['name' => trim((string) $service->Description) ?: $code, 'carrier' => trim((string) $service->ShippingCarrier)];
+        }
+
+        uasort($out, static fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+
+        return $out;
+    }
+
+    /**
+     * Opts in to business policies where needed, then writes the policy.
+     *
+     * @param list<array{code: string, carrier: string, cost: float}> $services in the order the buyer sees them
+     * @return array{id: string, done: string} the policy's id and what was done, fit to show
+     */
+    public function apply(string $token, string $name, array $services, int $handlingDays = 3): array
+    {
+        $services = array_values(array_filter($services, static fn (array $s): bool => $s['code'] !== ''));
+
+        if ($name === '' || $services === []) {
+            throw new EbayApiException('A shipping policy needs a name and at least one service.');
+        }
+
+        $this->optIn($token);
+        $body     = self::body($name, $services, $handlingDays);
+        $existing = $this->existing($token, $name);
+
+        if ($existing !== null) {
+            $this->expect($this->send($token, 'PUT', '/sell/account/v1/fulfillment_policy/' . rawurlencode($existing), $body), [200], 'Updating the shipping policy');
+
+            return ['id' => $existing, 'done' => sprintf('«%s» updated', $name)];
+        }
+
+        $answer = $this->expect($this->send($token, 'POST', '/sell/account/v1/fulfillment_policy', $body), [200, 201], 'Creating the shipping policy');
+        $id     = (string) ($answer['fulfillmentPolicyId'] ?? '');
+
+        return $id !== '' ? ['id' => $id, 'done' => sprintf('«%s» created', $name)] : throw new EbayApiException('Creating the shipping policy: eBay named no id');
+    }
+
+    /**
+     * The policy's name for a set of methods, the same set always the same name (eBay: at most 64 characters).
+     *
+     * @param list<string> $names
+     */
+    public static function nameFor(array $names): string
+    {
+        $name = 'Taxmod: ' . implode(' + ', $names);
+
+        return mb_strlen($name) <= 64 ? $name : mb_substr($name, 0, 55) . ' #' . substr(md5($name), 0, 6);
+    }
+
+    /**
+     * @param list<array{code: string, carrier: string, cost: float}> $services
+     * @return array<string, mixed>
+     */
+    public static function body(string $name, array $services, int $handlingDays): array
+    {
+        $out = [];
+
+        foreach (array_values($services) as $i => $service) {
+            $out[] = array_filter([
+                'sortOrder'           => $i + 1,
+                'shippingCarrierCode' => $service['carrier'],
+                'shippingServiceCode' => $service['code'],
+                'shippingCost'        => Listing::money(max(0.0, $service['cost'])),
+                'freeShipping'        => false,
+            ], static fn (mixed $v): bool => $v !== '');
+        }
+
+        return [
+            'name'            => mb_substr($name, 0, 64),
+            'marketplaceId'   => InventoryClient::MARKETPLACE,
+            'categoryTypes'   => [['name' => 'ALL_EXCLUDING_MOTORS_VEHICLES']],
+            'handlingTime'    => ['value' => max(0, $handlingDays), 'unit' => 'DAY'],
+            'shippingOptions' => [['optionType' => 'DOMESTIC', 'costType' => 'FLAT_RATE', 'shippingServices' => $out]],
+        ];
+    }
+
+    private function optIn(string $token): void
+    {
+        $answer = $this->expect($this->send($token, 'GET', '/sell/account/v1/program/get_opted_in_programs'), [200], 'Reading the programs');
+
+        foreach ((array) ($answer['programs'] ?? []) as $program) {
+            if (($program['programType'] ?? '') === self::PROGRAM) {
+                return;
+            }
+        }
+
+        $this->expect($this->send($token, 'POST', '/sell/account/v1/program/opt_in', ['programType' => self::PROGRAM]), [200, 204], 'Opting in to business policies');
+    }
+
+    private function existing(string $token, string $name): ?string
+    {
+        $answer = $this->expect($this->send($token, 'GET', '/sell/account/v1/fulfillment_policy?marketplace_id=' . InventoryClient::MARKETPLACE), [200], 'Reading the shipping policies');
+
+        foreach ((array) ($answer['fulfillmentPolicies'] ?? []) as $policy) {
+            if (mb_strtolower(trim((string) ($policy['name'] ?? ''))) === mb_strtolower(trim($name))) {
+                return (string) ($policy['fulfillmentPolicyId'] ?? '') ?: null;
+            }
+        }
+
+        return null;
+    }
+
+    /** @param array<string, mixed>|null $body */
+    private function send(string $token, string $method, string $path, ?array $body = null): HttpResponse
+    {
+        $headers = [
+            'Authorization'           => 'Bearer ' . $token,
+            'Accept'                  => 'application/json',
+            'Content-Language'        => 'de-DE',
+            'X-EBAY-C-MARKETPLACE-ID' => InventoryClient::MARKETPLACE,
+        ];
+
+        if ($body !== null) {
+            $headers['Content-Type'] = 'application/json';
+        }
+
+        return $this->http->send(new HttpRequest($method, $this->environment->apiHost() . $path, $headers, $body === null ? '' : (string) json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
+    }
+
+    /**
+     * @param list<int> $ok
+     * @return array<string, mixed>
+     */
+    private function expect(HttpResponse $response, array $ok, string $what): array
+    {
+        if (! in_array($response->status, $ok, true)) {
+            if ($response->status === 403 || $response->status === 401) {
+                throw new EbayApiException($what . ': eBay refused (HTTP ' . $response->status . '). Press «Connect again» in the eBay settings.');
+            }
+
+            throw EbayApiException::fromResponse($what, $response);
+        }
+
+        return $response->body === '' ? [] : $response->json();
+    }
+}

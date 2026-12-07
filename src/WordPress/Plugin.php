@@ -47,7 +47,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.106';
+    public const VERSION    = '0.0.107';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
@@ -68,6 +68,8 @@ final class Plugin
     /** The OAuth state of one user's pending consent — it plays the nonce for the return from eBay. */
     /** Shop S2: writes the sales module's postage scale as eBay's combined shipping. */
     public const COMBINED_SHIPPING = 'taxebay_combined_shipping';
+    /** eBay's domestic services on ebay.de, kept a week. */
+    public const SERVICES_CACHE = 'taxebay_shipping_services';
 
     /** Shop S2: the sales module's postage scale, `['base', 'step', 'cap']` in Euro. */
     public const POSTAGE_SCALE = 'taxmod_sales_postage_scale';
@@ -310,6 +312,32 @@ final class Plugin
         }
 
         $this->back();
+    }
+
+    /**
+     * eBay's domestic services on ebay.de (code → name, carrier), kept a week; empty while not connected. Throws when eBay fails.
+     *
+     * @return array<string, array{name: string, carrier: string}>
+     */
+    public static function shippingServices(bool $fresh = false): array
+    {
+        $kept = $fresh ? false : get_transient(self::SERVICES_CACHE);
+
+        if (is_array($kept) && $kept !== []) {
+            return $kept;
+        }
+
+        $keys = Settings::appKeys();
+
+        if ($keys === null || Settings::connection() === null) {
+            return [];
+        }
+
+        $services = (new \TaxEbay\Core\Listing\ShippingPolicyMaker($keys->environment, ApiTransport::budgeted()))->services(self::listingToken());
+
+        set_transient(self::SERVICES_CACHE, $services, WEEK_IN_SECONDS);
+
+        return $services;
     }
 
     public function handleCheck(): void

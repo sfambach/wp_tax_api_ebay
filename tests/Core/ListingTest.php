@@ -85,7 +85,24 @@ final class ListingTest extends TestCase
             new HttpResponse(200, '{"returnPolicies":[{"returnPolicyId":"R1","name":"keine"}]}'),
         ]);
 
-        self::assertSame(['fulfillment' => 'F2', 'payment' => 'P2', 'return' => 'R1'], (new InventoryClient(Environment::Production, $http))->policies('tok', ['fulfillment' => 'platinen']));
+        self::assertSame(['fulfillment' => 'F2', 'domestic' => 0, 'payment' => 'P2', 'return' => 'R1'], (new InventoryClient(Environment::Production, $http))->policies('tok', ['fulfillment' => 'platinen']));
+    }
+
+    private const TWO_SERVICES = '{"fulfillmentPolicies":[{"fulfillmentPolicyId":"F1","name":"Paket","categoryTypes":[{"default":true}]},'
+        . '{"fulfillmentPolicyId":"F2","name":"Platine Brief","shippingOptions":[{"optionType":"DOMESTIC","shippingServices":['
+        . '{"sortOrder":2,"shippingServiceCode":"DE_DHLPaket"},{"sortOrder":1,"shippingServiceCode":"DE_DeutschePostBrief"}]},'
+        . '{"optionType":"INTERNATIONAL","shippingServices":[{"sortOrder":1,"shippingServiceCode":"DE_X"}]}]}]}';
+
+    public function testPoliciesCountTheDomesticServicesOfTheChosenOne(): void
+    {
+        $http = new ScriptedTransport([
+            new HttpResponse(200, self::TWO_SERVICES),
+            new HttpResponse(200, '{"paymentPolicies":[{"paymentPolicyId":"P1","name":"a"}]}'),
+            new HttpResponse(200, '{"returnPolicies":[{"returnPolicyId":"R1","name":"keine"}]}'),
+        ]);
+
+        self::assertSame(2, (new InventoryClient(Environment::Production, $http))->policies('tok', ['fulfillment' => 'platine'])['domestic']);
+        self::assertArrayNotHasKey('shippingCostOverrides', self::listing()->withoutPostage()->offer('EBAY_DE', 'taxmod', '1', self::POLICIES)['listingPolicies']);
     }
 
     public function testLocationReusesHisFirstOrCreatesOne(): void
