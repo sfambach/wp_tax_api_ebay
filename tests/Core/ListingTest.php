@@ -93,38 +93,16 @@ final class ListingTest extends TestCase
         . '{"sortOrder":2,"shippingServiceCode":"DE_DHLPaket"},{"sortOrder":1,"shippingServiceCode":"DE_DeutschePostBrief"}]},'
         . '{"optionType":"INTERNATIONAL","shippingServices":[{"sortOrder":1,"shippingServiceCode":"DE_X"}]}]}]}';
 
-    /** Stefan 07.12.: the buyer chooses Großbrief 1,80 € or 2,90 € with tracking — two domestic services, both overridden. */
-    public function testTrackedPostageOverridesTheSecondServiceWhereThePolicyHasOne(): void
+    public function testPoliciesCountTheDomesticServicesOfTheChosenOne(): void
     {
-        $two = new Listing(4711, 'Platine', '<p>T</p>', 5, 2.0, 1.8, [], '', 'NEW', [], 2.9, 'Platine');
-        $overrides = $two->offer('EBAY_DE', 'taxmod', '1', self::POLICIES + ['domestic' => 2])['listingPolicies']['shippingCostOverrides'];
-        self::assertSame([[1, '1.80'], [2, '2.90']], array_map(static fn (array $o): array => [$o['priority'], $o['shippingCost']['value']], $overrides));
-
-        $one = $two->offer('EBAY_DE', 'taxmod', '1', self::POLICIES + ['domestic' => 1])['listingPolicies']['shippingCostOverrides'];
-        self::assertCount(1, $one);
-        self::assertCount(1, self::listing()->offer('EBAY_DE', 'taxmod', '1', self::POLICIES)['listingPolicies']['shippingCostOverrides']);
-    }
-
-    public function testPoliciesCountTheDomesticServicesAndListThemInOrder(): void
-    {
-        $policies = static fn (): ScriptedTransport => new ScriptedTransport([
+        $http = new ScriptedTransport([
             new HttpResponse(200, self::TWO_SERVICES),
             new HttpResponse(200, '{"paymentPolicies":[{"paymentPolicyId":"P1","name":"a"}]}'),
             new HttpResponse(200, '{"returnPolicies":[{"returnPolicyId":"R1","name":"keine"}]}'),
         ]);
 
-        self::assertSame(2, (new InventoryClient(Environment::Production, $policies()))->policies('tok', ['fulfillment' => 'platine'], true)['domestic']);
-        self::assertSame([
-            ['name' => 'Paket', 'services' => [], 'default' => true],
-            ['name' => 'Platine Brief', 'services' => ['DE_DeutschePostBrief', 'DE_DHLPaket'], 'default' => false],
-        ], (new InventoryClient(Environment::Production, new ScriptedTransport([new HttpResponse(200, self::TWO_SERVICES)])))->shippingPolicies('tok'));
-    }
-
-    public function testAShippingPolicyNamedAtTheOfferMustExist(): void
-    {
-        $this->expectException(EbayApiException::class);
-        $this->expectExceptionMessage('«Großbrief»');
-        (new InventoryClient(Environment::Production, new ScriptedTransport([new HttpResponse(200, self::TWO_SERVICES)])))->policies('tok', ['fulfillment' => 'Großbrief'], true);
+        self::assertSame(2, (new InventoryClient(Environment::Production, $http))->policies('tok', ['fulfillment' => 'platine'])['domestic']);
+        self::assertArrayNotHasKey('shippingCostOverrides', self::listing()->withoutPostage()->offer('EBAY_DE', 'taxmod', '1', self::POLICIES)['listingPolicies']);
     }
 
     public function testLocationReusesHisFirstOrCreatesOne(): void

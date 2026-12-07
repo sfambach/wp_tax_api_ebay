@@ -76,9 +76,9 @@ final class ShippingPolicyMaker
      * Opts in to business policies where needed, then writes the policy.
      *
      * @param list<array{code: string, carrier: string, cost: float}> $services in the order the buyer sees them
-     * @return string what was done, fit to show
+     * @return array{id: string, done: string} the policy's id and what was done, fit to show
      */
-    public function apply(string $token, string $name, array $services, int $handlingDays = 3): string
+    public function apply(string $token, string $name, array $services, int $handlingDays = 3): array
     {
         $services = array_values(array_filter($services, static fn (array $s): bool => $s['code'] !== ''));
 
@@ -93,12 +93,25 @@ final class ShippingPolicyMaker
         if ($existing !== null) {
             $this->expect($this->send($token, 'PUT', '/sell/account/v1/fulfillment_policy/' . rawurlencode($existing), $body), [200], 'Updating the shipping policy');
 
-            return sprintf('«%s» updated', $name);
+            return ['id' => $existing, 'done' => sprintf('«%s» updated', $name)];
         }
 
-        $this->expect($this->send($token, 'POST', '/sell/account/v1/fulfillment_policy', $body), [200, 201], 'Creating the shipping policy');
+        $answer = $this->expect($this->send($token, 'POST', '/sell/account/v1/fulfillment_policy', $body), [200, 201], 'Creating the shipping policy');
+        $id     = (string) ($answer['fulfillmentPolicyId'] ?? '');
 
-        return sprintf('«%s» created', $name);
+        return $id !== '' ? ['id' => $id, 'done' => sprintf('«%s» created', $name)] : throw new EbayApiException('Creating the shipping policy: eBay named no id');
+    }
+
+    /**
+     * The policy's name for a set of methods, the same set always the same name (eBay: at most 64 characters).
+     *
+     * @param list<string> $names
+     */
+    public static function nameFor(array $names): string
+    {
+        $name = 'Taxmod: ' . implode(' + ', $names);
+
+        return mb_strlen($name) <= 64 ? $name : mb_substr($name, 0, 55) . ' #' . substr(md5($name), 0, 6);
     }
 
     /**

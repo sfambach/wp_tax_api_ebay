@@ -115,33 +115,7 @@ final class SettingsScreen
             . $field('payment', __('Payment policy (part of its name)', 'taxebay'), $l['payment'])
             . $field('return', __('Return policy (part of its name)', 'taxebay'), $l['return'])
             . $field('limit', __('New listings per day', 'taxebay'), (string) $l['limit'])
-            . $this->shippingPolicy($l)
             . $this->combinedShipping();
-    }
-
-    /**
-     * Stefan 07.12.: a private account sees no business policies at eBay; the module makes one with up to two services in the
-     * buyer's order (1. Großbrief, 2. with tracking). Saved with the settings, written to eBay on one click.
-     *
-     * @param array<string, mixed> $l
-     */
-    private function shippingPolicy(array $l): string
-    {
-        $services = Settings::connection() === null ? [] : Plugin::shippingServices();
-        $choices  = ['' => __('— none —', 'taxebay')] + array_map(static fn (array $s): string => $s['name'], $services);
-        $service  = static fn (int $n, string $label): string => '<label>' . esc_html($label) . ' '
-            . ($services === []
-                ? ListPage::field(InputKind::Line, 'taxebay_listing[service_' . $n . ']', (string) ($l['service_' . $n] ?? ''), ['note' => __('eBay\'s code, e.g. DE_DeutschePostBrief', 'taxebay')])
-                : SelectMarkup::of('taxebay_listing[service_' . $n . ']', $choices, (string) ($l['service_' . $n] ?? ''), false))
-            . '</label> <label>' . esc_html__('Postage (€)', 'taxebay') . ' '
-            . ListPage::field(InputKind::Decimal, 'taxebay_listing[cost_' . $n . ']', (string) ($l['cost_' . $n] ?? '')) . '</label>';
-
-        return '<h4>' . esc_html__('Shipping policy', 'taxebay') . '</h4>'
-            . '<p class="description">' . esc_html__('Private accounts see no business policies at eBay; the module makes the policy for you. 1. = the postage at the offer (e.g. Großbrief 1,80 €), 2. = with tracking (e.g. 2,90 €). Save first, then press the button.', 'taxebay') . '</p>'
-            . '<p><label>' . esc_html__('Name', 'taxebay') . ' ' . ListPage::field(InputKind::Line, 'taxebay_listing[policy_name]', (string) ($l['policy_name'] ?? '')) . '</label></p>'
-            . '<p>' . $service(1, __('1. Shipping service', 'taxebay')) . '</p>'
-            . '<p>' . $service(2, __('2. Shipping service (with tracking)', 'taxebay')) . '</p>'
-            . '<p>' . $this->action(Plugin::SHIPPING_POLICY, __('Create shipping policy at eBay', 'taxebay'), false) . '</p>';
     }
 
     /**

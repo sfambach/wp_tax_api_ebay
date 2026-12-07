@@ -5,8 +5,7 @@ namespace TaxEbay\Core\Listing;
 /**
  * One offer as the sales module hands it over to be listed (INF-074, D-976): the SKU is the offer's record (`taxmod-<id>`),
  * so every eBay offer belongs to exactly one record. Prices in euro; the postage overrides the shipping policy's first
- * domestic service, the tracked postage its second (Stefan 07.12.: the buyer chooses Großbrief 1,80 € or 2,90 € with tracking).
- * A shipping policy named at the offer wins over the one in the settings.
+ * domestic service; with methods chosen at the offer (Stefan 07.12.) their own policy carries the prices and nothing is overridden.
  */
 final class Listing
 {
@@ -25,9 +24,13 @@ final class Listing
         public readonly string $categoryId = '',
         public readonly string $condition = 'NEW',
         public readonly array $aspects = [],
-        public readonly ?float $postageTracked = null,
-        public readonly string $shippingPolicy = '',
     ) {
+    }
+
+    /** The same listing without a postage override: the policy's own prices hold. */
+    public function withoutPostage(): self
+    {
+        return new self($this->record, $this->title, $this->description, $this->quantity, $this->price, null, $this->images, $this->categoryId, $this->condition, $this->aspects);
     }
 
     public function sku(): string
@@ -63,7 +66,7 @@ final class Listing
             'returnPolicyId'      => $policies['return'],
         ];
 
-        $overrides = self::overrides([1 => $this->postage, 2 => $this->postageTracked], $policies['domestic'] ?? 1);
+        $overrides = self::overrides([1 => $this->postage], $policies['domestic'] ?? 1);
 
         if ($overrides !== []) {
             $listingPolicies['shippingCostOverrides'] = $overrides;

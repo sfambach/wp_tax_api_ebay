@@ -6,6 +6,7 @@ use TaxEbay\Core\Api\EbayApiException;
 use TaxEbay\Core\Listing\InventoryClient;
 use TaxEbay\Core\Listing\Listing;
 use TaxEbay\Core\Listing\ListingText;
+use TaxEbay\Core\Listing\ShippingPolicyMaker;
 
 /**
  * INF-074, D-977: listing an offer is the sales module's process (D-1632); this module only talks to eBay. The sales module
@@ -14,9 +15,10 @@ use TaxEbay\Core\Listing\ListingText;
  * - `taxmod_ebay_listing_ready` → '' when listing works, else why not;
  * - `taxmod_ebay_listing_check` (`['text' => …]`) → the parts eBay would refuse (D-1690: no addresses);
  * - `taxmod_ebay_listing_prepare` (`['record', 'title', 'text', 'quantity', 'price', 'postage', 'images', 'category']`, optional
- *   `postage_tracked` and `shipping_policy`, Stefan 07.12.) → `['offer_id', 'category']`: item and offer at eBay, unpublished;
- * - `taxmod_ebay_listing_shipping_policies` → `[['name', 'services', 'default']]`: his shipping policies to choose from per offer
- *   (kept a day, `['fresh' => true]` asks eBay again);
+ *   `shipping` = `[['name', 'service', 'carrier', 'cost']]`, Stefan 07.12.) → `['offer_id', 'category']`: item and offer at eBay,
+ *   unpublished; with `shipping` the module writes a shipping policy of just these services (named by them) and uses it;
+ * - `taxmod_ebay_shipping_services` → `[code => ['name', 'carrier']]`: eBay's domestic services on ebay.de (kept a week), the list
+ *   the shipping module seeds its methods from;
  * - `taxmod_ebay_listing_publish` (`['offer_id']`) → `['listing_id']`, only for administrators and within the day's limit (D-978);
  * - `taxmod_ebay_listing_end` (`['offer_id']`) → true: the listing ends, the offer stays;
  * - `taxmod_ebay_listing_delete` (`['offer_id', 'record']`) → true: a prepared offer taken back (D-1611);
@@ -37,8 +39,7 @@ final class Listings
     public const END = 'taxmod_ebay_listing_end';
     public const DELETE = 'taxmod_ebay_listing_delete';
     public const QUANTITY = 'taxmod_ebay_listing_quantity';
-    public const SHIPPING_POLICIES = 'taxmod_ebay_listing_shipping_policies';
-    private const POLICY_CACHE = 'taxebay_shipping_policies';
+    public const SERVICES = 'taxmod_ebay_shipping_services';
     public const CHANNELS = 'taxmod_sales_channels';
     public const PREFIX = 'taxmod_ebay_listing_';
 
@@ -65,19 +66,11 @@ final class Listings
 
             return true;
         }), 10, 2);
-        add_filter(self::SHIPPING_POLICIES, static fn (mixed $previous, mixed $args = []): mixed => $previous !== null ? $previous : self::safely(static function () use ($args): array {
+        add_filter(self::SERVICES, static fn (mixed $previous): mixed => $previous !== null ? $previous : self::safely(static function (): array {
             self::mayList();
-            $kept = is_array($args) && ! empty($args['fresh']) ? false : get_transient(self::POLICY_CACHE);
 
-            if (is_array($kept)) {
-                return $kept;
-            }
-
-            $policies = self::client()->shippingPolicies(Plugin::listingToken());
-            set_transient(self::POLICY_CACHE, $policies, DAY_IN_SECONDS);
-
-            return $policies;
-        }), 10, 2);
+            return Plugin::shippingServices(true);
+        }), 10, 1);
         add_filter(self::READY, static fn (mixed $previous): mixed => is_string($previous) ? $previous : self::notReady(), 10, 1);
         add_filter(self::CHECK, static fn (mixed $previous, mixed $args): mixed => is_array($previous) ? $previous
             : ListingText::offending(is_array($args) ? (string) ($args['text'] ?? '') : ''), 10, 2);
@@ -129,9 +122,8 @@ final class Listings
             (float) ($args['price'] ?? 0),
             isset($args['postage']) && $args['postage'] !== null && $args['postage'] !== '' ? (float) $args['postage'] : null,
             array_values(array_filter(array_map('strval', (array) ($args['images'] ?? [])), static fn (string $url): bool => str_starts_with($url, 'https://'))),
-            postageTracked: isset($args['postage_tracked']) && $args['postage_tracked'] !== null && $args['postage_tracked'] !== '' ? (float) $args['postage_tracked'] : null,
-            shippingPolicy: trim((string) ($args['shipping_policy'] ?? '')),
         );
+        $shipping = self::shipping($args['shipping'] ?? []);
 
         if ($listing->record <= 0 || $listing->title === '' || $listing->price <= 0) {
             throw new EbayApiException(__('eBay: an offer needs a record, a title and a price.', 'taxebay'));
@@ -148,7 +140,15 @@ final class Listings
         }
 
         $location = $client->location($token, $settings['postal_code'], $settings['city']);
-        $policies = $client->policies($token, ['fulfillment' => $listing->shippingPolicy !== '' ? $listing->shippingPolicy : $settings['fulfillment'], 'payment' => $settings['payment'], 'return' => $settings['return']], $listing->shippingPolicy !== '');
+        $policies = $client->policies($token, ['fulfillment' => $settings['fulfillment'], 'payment' => $settings['payment'], 'return' => $settings['return']]);
+
+        if ($shipping !== []) {
+            // Stefan 07.12.: the methods chosen at the offer, as one policy of just these; their prices stand in it, no override.
+            $made     = (new ShippingPolicyMaker((Settings::appKeys() ?? throw new EbayApiException(__('The app keys are missing.', 'taxebay')))->environment, ApiTransport::budgeted()))
+                ->apply($token, ShippingPolicyMaker::nameFor(array_column($shipping, 'name')), $shipping);
+            $policies = ['fulfillment' => $made['id'], 'domestic' => 0] + $policies;
+            $listing  = $listing->withoutPostage();
+        }
 
         return ['offer_id' => $client->prepare($token, $listing, $location, $category, $policies), 'category' => $category];
     }
@@ -171,6 +171,24 @@ final class Listings
         Settings::countListed($today);
 
         return ['listing_id' => $listing];
+    }
+
+    /**
+     * @return list<array{name: string, code: string, carrier: string, cost: float}> the methods handed in that name a service
+     */
+    private static function shipping(mixed $methods): array
+    {
+        $out = [];
+
+        foreach (is_array($methods) ? $methods : [] as $method) {
+            $code = is_array($method) ? trim((string) ($method['service'] ?? '')) : '';
+
+            if ($code !== '') {
+                $out[] = ['name' => trim((string) ($method['name'] ?? $code)), 'code' => $code, 'carrier' => trim((string) ($method['carrier'] ?? '')), 'cost' => (float) ($method['cost'] ?? 0)];
+            }
+        }
+
+        return $out;
     }
 
     private static function mayList(): void

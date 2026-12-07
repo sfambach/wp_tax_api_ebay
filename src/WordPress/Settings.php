@@ -184,7 +184,7 @@ final class Settings
         return is_array($stored) && ($stored['scopes'] ?? '') !== \TaxEbay\Core\OAuth\Scopes::asString();
     }
 
-    /** @return array{postal_code: string, city: string, fulfillment: string, payment: string, return: string, limit: int, policy_name?: string, service_1?: string, cost_1?: string, service_2?: string, cost_2?: string} */
+    /** @return array{postal_code: string, city: string, fulfillment: string, payment: string, return: string, limit: int} */
     public static function listing(): array
     {
         $stored = get_option(self::LISTING, []);
@@ -198,16 +198,10 @@ final class Settings
             'payment'     => $text('payment'),
             'return'      => $text('return'),
             'limit'       => max(1, (int) ($stored['limit'] ?? self::LISTING_LIMIT_DEFAULT)),
-            // Stefan 07.12.: the shipping policy the module makes for him (private account, no business policies at eBay).
-            'policy_name' => $text('policy_name') !== '' ? $text('policy_name') : 'Taxmod Brief',
-            'service_1'   => $text('service_1'),
-            'cost_1'      => $text('cost_1') !== '' ? $text('cost_1') : '1.80',
-            'service_2'   => $text('service_2'),
-            'cost_2'      => $text('cost_2') !== '' ? $text('cost_2') : '2.90',
         ];
     }
 
-    /** @param array{postal_code: string, city: string, fulfillment: string, payment: string, return: string, limit: int, policy_name?: string, service_1?: string, cost_1?: string, service_2?: string, cost_2?: string} $listing */
+    /** @param array{postal_code: string, city: string, fulfillment: string, payment: string, return: string, limit: int} $listing */
     public static function saveListing(array $listing): void
     {
         update_option(self::LISTING, $listing, false);

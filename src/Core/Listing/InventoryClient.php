@@ -132,17 +132,13 @@ final class InventoryClient
      * @param array{fulfillment?: string, payment?: string, return?: string} $names
      * @return array{fulfillment: string, payment: string, return: string, domestic?: int}
      */
-    public function policies(string $token, array $names = [], bool $strictShipping = false): array
+    public function policies(string $token, array $names = []): array
     {
         $out = [];
 
         foreach (['fulfillment' => 'fulfillmentPolicies', 'payment' => 'paymentPolicies', 'return' => 'returnPolicies'] as $kind => $list) {
             $answer   = $this->expect($this->send($token, 'GET', '/sell/account/v1/' . $kind . '_policy?marketplace_id=' . self::MARKETPLACE), [200], 'Reading the ' . $kind . ' policies');
             $all      = (array) ($answer[$list] ?? []);
-
-            if ($kind === 'fulfillment' && $strictShipping && self::named($all, (string) ($names[$kind] ?? '')) === null) {
-                throw new EbayApiException(sprintf('No shipping policy named «%s» in the eBay account.', (string) ($names[$kind] ?? '')));
-            }
 
             $out[$kind] = self::choose($all, $kind . 'PolicyId', (string) ($names[$kind] ?? ''))
                 ?? throw new EbayApiException(sprintf('No %s policy in the eBay account: create one under «Geschäftsrichtlinien».', $kind));
@@ -154,29 +150,6 @@ final class InventoryClient
                     }
                 }
             }
-        }
-
-        return $out;
-    }
-
-    /**
-     * His shipping policies with their domestic services in order (Stefan 07.12.: chosen per offer).
-     *
-     * @return list<array{name: string, services: list<string>, default: bool}>
-     */
-    public function shippingPolicies(string $token): array
-    {
-        $answer = $this->expect($this->send($token, 'GET', '/sell/account/v1/fulfillment_policy?marketplace_id=' . self::MARKETPLACE), [200], 'Reading the fulfillment policies');
-        $out    = [];
-
-        foreach ((array) ($answer['fulfillmentPolicies'] ?? []) as $policy) {
-            $default = false;
-
-            foreach ((array) ($policy['categoryTypes'] ?? []) as $type) {
-                $default = $default || ! empty($type['default']);
-            }
-
-            $out[] = ['name' => (string) ($policy['name'] ?? ''), 'services' => self::domesticServices((array) $policy), 'default' => $default];
         }
 
         return $out;
