@@ -31,7 +31,7 @@ final class InventoryClient
     /**
      * Writes the item and creates or updates its offer, unpublished.
      *
-     * @param array{fulfillment: string, payment: string, return: string} $policies
+     * @param array{fulfillment: string, payment: string, return: string, domestic?: int} $policies
      * @return string eBay's offer id
      */
     public function prepare(string $token, Listing $listing, string $location, string $categoryId, array $policies): string
@@ -130,19 +130,79 @@ final class InventoryClient
      * His business policies: by name where a part of the name is given, else the default one, else the first.
      *
      * @param array{fulfillment?: string, payment?: string, return?: string} $names
-     * @return array{fulfillment: string, payment: string, return: string}
+     * @return array{fulfillment: string, payment: string, return: string, domestic?: int}
      */
-    public function policies(string $token, array $names = []): array
+    public function policies(string $token, array $names = [], bool $strictShipping = false): array
     {
         $out = [];
 
         foreach (['fulfillment' => 'fulfillmentPolicies', 'payment' => 'paymentPolicies', 'return' => 'returnPolicies'] as $kind => $list) {
             $answer   = $this->expect($this->send($token, 'GET', '/sell/account/v1/' . $kind . '_policy?marketplace_id=' . self::MARKETPLACE), [200], 'Reading the ' . $kind . ' policies');
-            $out[$kind] = self::choose((array) ($answer[$list] ?? []), $kind . 'PolicyId', (string) ($names[$kind] ?? ''))
+            $all      = (array) ($answer[$list] ?? []);
+
+            if ($kind === 'fulfillment' && $strictShipping && self::named($all, (string) ($names[$kind] ?? '')) === null) {
+                throw new EbayApiException(sprintf('No shipping policy named «%s» in the eBay account.', (string) ($names[$kind] ?? '')));
+            }
+
+            $out[$kind] = self::choose($all, $kind . 'PolicyId', (string) ($names[$kind] ?? ''))
                 ?? throw new EbayApiException(sprintf('No %s policy in the eBay account: create one under «Geschäftsrichtlinien».', $kind));
+
+            if ($kind === 'fulfillment') {
+                foreach ($all as $policy) {
+                    if ((string) ($policy['fulfillmentPolicyId'] ?? '') === $out[$kind]) {
+                        $out['domestic'] = count(self::domesticServices($policy));
+                    }
+                }
+            }
         }
 
         return $out;
+    }
+
+    /**
+     * His shipping policies with their domestic services in order (Stefan 07.12.: chosen per offer).
+     *
+     * @return list<array{name: string, services: list<string>, default: bool}>
+     */
+    public function shippingPolicies(string $token): array
+    {
+        $answer = $this->expect($this->send($token, 'GET', '/sell/account/v1/fulfillment_policy?marketplace_id=' . self::MARKETPLACE), [200], 'Reading the fulfillment policies');
+        $out    = [];
+
+        foreach ((array) ($answer['fulfillmentPolicies'] ?? []) as $policy) {
+            $default = false;
+
+            foreach ((array) ($policy['categoryTypes'] ?? []) as $type) {
+                $default = $default || ! empty($type['default']);
+            }
+
+            $out[] = ['name' => (string) ($policy['name'] ?? ''), 'services' => self::domesticServices((array) $policy), 'default' => $default];
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<string, mixed> $policy
+     * @return list<string> the codes of its domestic services by priority
+     */
+    private static function domesticServices(array $policy): array
+    {
+        $services = [];
+
+        foreach ((array) ($policy['shippingOptions'] ?? []) as $option) {
+            if (($option['optionType'] ?? '') !== 'DOMESTIC') {
+                continue;
+            }
+
+            foreach ((array) ($option['shippingServices'] ?? []) as $service) {
+                $services[(int) ($service['sortOrder'] ?? count($services) + 1)] = (string) ($service['shippingServiceCode'] ?? '');
+            }
+        }
+
+        ksort($services);
+
+        return array_values($services);
     }
 
     /** eBay's suggestion of a category for a title on ebay.de; '' when it has none. */
@@ -159,15 +219,28 @@ final class InventoryClient
 
     /**
      * @param list<array<string, mixed>> $policies
+     * @return array<string, mixed>|null the first whose name holds $name
+     */
+    private static function named(array $policies, string $name): ?array
+    {
+        foreach ($name === '' ? [] : $policies as $policy) {
+            if (mb_stripos((string) ($policy['name'] ?? ''), $name) !== false) {
+                return (array) $policy;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $policies
      */
     private static function choose(array $policies, string $idKey, string $name): ?string
     {
-        if ($name !== '') {
-            foreach ($policies as $policy) {
-                if (mb_stripos((string) ($policy['name'] ?? ''), $name) !== false) {
-                    return (string) $policy[$idKey];
-                }
-            }
+        $named = self::named($policies, $name);
+
+        if ($named !== null) {
+            return (string) $named[$idKey];
         }
 
         foreach ($policies as $policy) {
