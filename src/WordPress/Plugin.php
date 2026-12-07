@@ -68,6 +68,10 @@ final class Plugin
     /** The OAuth state of one user's pending consent — it plays the nonce for the return from eBay. */
     /** Shop S2: writes the sales module's postage scale as eBay's combined shipping. */
     public const COMBINED_SHIPPING = 'taxebay_combined_shipping';
+    /** Stefan 07.12.: makes the shipping policy (private account) from the services chosen in the settings. */
+    public const SHIPPING_POLICY = 'taxebay_shipping_policy';
+    /** eBay's domestic services on ebay.de, kept a week. */
+    public const SERVICES_CACHE = 'taxebay_shipping_services';
 
     /** Shop S2: the sales module's postage scale, `['base', 'step', 'cap']` in Euro. */
     public const POSTAGE_SCALE = 'taxmod_sales_postage_scale';
@@ -143,6 +147,7 @@ final class Plugin
             add_action('admin_post_taxebay_return', $plugin->safely($plugin->handleReturn(...)));
             add_action('admin_post_taxebay_check', $plugin->safely($plugin->handleCheck(...)));
             add_action('admin_post_' . self::COMBINED_SHIPPING, $plugin->safely($plugin->handleCombinedShipping(...)));
+            add_action('admin_post_' . self::SHIPPING_POLICY, $plugin->safely($plugin->handleShippingPolicy(...)));
             add_action('admin_post_taxebay_disconnect', $plugin->safely($plugin->handleDisconnect(...)));
             add_action('admin_post_taxebay_export', $plugin->safely($plugin->handleExport(...)));
             add_action('admin_post_taxebay_ship', $plugin->safely($plugin->handleShip(...)));
@@ -310,6 +315,81 @@ final class Plugin
         }
 
         $this->back();
+    }
+
+    /** Stefan 07.12.: the shipping policy from the chosen services, at eBay; a policy of that name is updated. */
+    public function handleShippingPolicy(): void
+    {
+        $keys = $this->keysOrBack(self::SHIPPING_POLICY);
+        $l    = Settings::listing();
+
+        try {
+            $known    = self::shippingServices();
+            $services = [];
+
+            foreach ([1, 2] as $n) {
+                $code = (string) ($l['service_' . $n] ?? '');
+
+                if ($code !== '') {
+                    $services[] = ['code' => $code, 'carrier' => (string) ($known[$code]['carrier'] ?? ''), 'cost' => (float) ($l['cost_' . $n] ?? 0)];
+                }
+            }
+
+            $done = (new \TaxEbay\Core\Listing\ShippingPolicyMaker($keys->environment, ApiTransport::budgeted()))->apply(self::listingToken(), (string) $l['policy_name'], $services);
+            delete_transient('taxebay_shipping_policies');
+
+            if ($l['fulfillment'] === '') {
+                Settings::saveListing(['fulfillment' => (string) $l['policy_name']] + $l);
+            }
+
+            /* translators: %s: what was done */
+            $this->notice(true, sprintf(__('✓ Shipping policy at eBay: %s.', 'taxebay'), $done));
+        } catch (EbayApiException $e) {
+            /* translators: %s: reason */
+            $this->notice(false, sprintf(__('Shipping policy not written: %s', 'taxebay'), $e->getMessage()));
+        }
+
+        $this->back();
+    }
+
+    /**
+     * eBay's domestic services on ebay.de (code → name, carrier), kept a week; empty while not connected or eBay does not answer.
+     *
+     * @return array<string, array{name: string, carrier: string}>
+     */
+    public static function shippingServices(): array
+    {
+        $kept = get_transient(self::SERVICES_CACHE);
+
+        if (is_array($kept) && $kept !== []) {
+            return $kept;
+        }
+
+        $keys = Settings::appKeys();
+
+        if ($keys === null || Settings::connection() === null) {
+            return [];
+        }
+
+        try {
+            $services = (new \TaxEbay\Core\Listing\ShippingPolicyMaker($keys->environment, ApiTransport::budgeted()))->services(self::listingToken());
+        } catch (\Throwable $e) {
+            error_log('Taxmod eBay: shipping services: ' . $e->getMessage());
+
+            return [];
+        }
+
+        set_transient(self::SERVICES_CACHE, $services, WEEK_IN_SECONDS);
+
+        return $services;
+    }
+
+    /** «1,80» or «1.80» → «1.80»; protected spaces trimmed (TRIM 02.12.). */
+    private static function decimal(mixed $value): string
+    {
+        $v = trim(str_replace(["\u{00A0}", ' ', ','], ['', '', '.'], is_string($value) ? $value : ''));
+
+        return is_numeric($v) ? number_format((float) $v, 2, '.', '') : '';
     }
 
     public function handleCheck(): void
@@ -1435,6 +1515,11 @@ final class Plugin
                 'payment'     => $trim($l['payment'] ?? ''),
                 'return'      => $trim($l['return'] ?? ''),
                 'limit'       => max(1, (int) $trim($l['limit'] ?? '')),
+                'policy_name' => $trim($l['policy_name'] ?? ''),
+                'service_1'   => $trim($l['service_1'] ?? ''),
+                'cost_1'      => self::decimal($l['cost_1'] ?? ''),
+                'service_2'   => $trim($l['service_2'] ?? ''),
+                'cost_2'      => self::decimal($l['cost_2'] ?? ''),
             ]);
         }
 
