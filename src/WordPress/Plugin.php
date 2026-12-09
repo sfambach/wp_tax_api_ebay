@@ -47,7 +47,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.108';
+    public const VERSION    = '0.0.109';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
@@ -231,7 +231,8 @@ final class Plugin
     public static function settingsUrl(): string
     {
         return self::hasConfigTabs()
-            ? admin_url('admin.php?page=taxmod-settings&tab=ebay')
+            // D-1741 (09.12.2026): the tab stands where the logistics puts it (Logistik › Einstellungen › Module).
+            ? (method_exists(\Taxmod\WordPress\Admin\SettingsScreen::class, 'tabUrl') ? \Taxmod\WordPress\Admin\SettingsScreen::tabUrl('ebay') : admin_url('admin.php?page=taxmod-settings&tab=' . 'ebay'))
             : admin_url('admin.php?page=' . self::PAGE);
     }
 
