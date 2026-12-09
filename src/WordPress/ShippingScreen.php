@@ -96,7 +96,8 @@ final class ShippingScreen
 
         if (Settings::needsReconnect()) {
             $html .= '<div class="notice notice-warning inline"><p>' . esc_html__('Reporting a shipment needs a new consent: press «Connect again» in the eBay tab.', 'taxebay')
-                . ' <a href="' . esc_url(Plugin::settingsUrl()) . '">' . esc_html__('eBay tab', 'taxebay') . '</a></p></div>';
+                // Design-Crawl 09.12.: the access data live in the configuration (area «Modeller», D-1682); the link says it leaves the tab.
+                . ' ' . (class_exists(\Taxmod\WordPress\Admin\Link::class) ? \Taxmod\WordPress\Admin\Link::to(Plugin::settingsUrl(), __('eBay tab', 'taxebay')) : '<a href="' . esc_url(Plugin::settingsUrl()) . '">' . esc_html__('eBay tab', 'taxebay') . '</a>') . '</p></div>';
         }
 
         if (is_string($open)) {
