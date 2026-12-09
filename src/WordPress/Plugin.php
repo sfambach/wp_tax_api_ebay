@@ -231,7 +231,8 @@ final class Plugin
     public static function settingsUrl(): string
     {
         return self::hasConfigTabs()
-            ? admin_url('admin.php?page=taxmod-settings&tab=ebay')
+            // D-NEU (09.12.2026): the tab stands where the logistics puts it (Logistik › Einstellungen › Module).
+            ? (method_exists(\Taxmod\WordPress\Admin\SettingsScreen::class, 'tabUrl') ? \Taxmod\WordPress\Admin\SettingsScreen::tabUrl('ebay') : admin_url('admin.php?page=taxmod-settings&tab=' . 'ebay'))
             : admin_url('admin.php?page=' . self::PAGE);
     }
 
