@@ -220,7 +220,8 @@ final class SettingsScreen
     private function purchases(bool $withSchedule): string
     {
         $html = '<h3>' . esc_html__('Purchases and sales', 'taxebay') . '</h3><p>' . esc_html__('Your eBay purchases and sales arrive in the Inbox of the Taxonomy Modeller; eBay answers for about the last 90 days.', 'taxebay')
-            . ' <a href="' . esc_url(admin_url('admin.php?page=taxmod-inbox')) . '">' . esc_html__('Open the Inbox', 'taxebay') . '</a></p>';
+            // D-1682: the Inbox is the modeller's area (D-1632 step 3 still open) — from the logistics a ↗ link into a new tab.
+            . ' ' . (class_exists(\Taxmod\WordPress\Admin\Link::class) ? \Taxmod\WordPress\Admin\Link::to(admin_url('admin.php?page=taxmod-inbox'), __('Open the Inbox', 'taxebay')) : '<a href="' . esc_url(admin_url('admin.php?page=taxmod-inbox')) . '">' . esc_html__('Open the Inbox', 'taxebay') . '</a>') . '</p>';
 
         if ($withSchedule) {
             $html .= '<p><label for="taxebay-schedule">' . esc_html__('Fetch automatically', 'taxebay') . '</label> ' . SelectMarkup::of('taxebay_schedule', [
