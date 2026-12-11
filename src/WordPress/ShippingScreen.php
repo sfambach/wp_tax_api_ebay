@@ -2,6 +2,9 @@
 
 namespace TaxEbay\WordPress;
 
+use Taxmod\WordPress\Admin\Bar;
+use Taxmod\WordPress\Admin\StatusBar;
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use chillerlan\QRCode\QRCode;
@@ -127,8 +130,8 @@ final class ShippingScreen
             ? self::guidesOf(array_merge([], ...array_map(static fn (array $parcel): array => array_map(static fn (OpenShipment $sale): string => $sale->orderId, $parcel), $shown)))
             : [];
         // D-1462/D-1500: search, filters and «refresh» stand in the list's one bar.
-        $html .= ListPage::tabs($tabs, $tab, static fn (string $stage): string => self::url($list, ['tab' => $stage]))
-            . ListPage::bulkBar(
+        $html .= StatusBar::views($tabs, $tab, static fn (string $stage): string => self::url($list, ['tab' => $stage]))
+            . Bar::bulk(
                 self::BULK_FORM,
                 self::STAGE,
                 $bulk,
@@ -151,7 +154,7 @@ final class ShippingScreen
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('Nothing here.', 'taxebay') . '</td></tr>';
         }
 
-        return self::framed($html . ListPage::table([
+        return self::framed($html . Table::list([
             self::column($list, 'date', __('Order', 'taxebay'), '12em'),
             self::column($list, 'buyer', __('Buyer', 'taxebay'), '13em'),
             [__('Items', 'taxebay')],
@@ -160,7 +163,7 @@ final class ShippingScreen
         ], $rows) . self::dhlChoices($dhlLabels));
     }
 
-    /** @return array{0: string, 1: string, 2: string, 3: string} a sortable column for ListPage::table() */
+    /** @return array{0: string, 1: string, 2: string, 3: string} a sortable column for Table::list() */
     private static function column(ParcelList $list, string $key, string $label, string $width): array
     {
         $current = $list->orderBy === $key;
