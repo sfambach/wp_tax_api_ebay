@@ -2,6 +2,7 @@
 
 namespace TaxEbay\WordPress;
 
+use Taxmod\WordPress\Admin\Bar;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Draw\SelectMarkup;
@@ -258,7 +259,7 @@ final class SettingsScreen
         // D-1373, G16: the shared template; D-1308: «Save» in the toolbar above the fields, not below them.
         $form = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . '<input type="hidden" name="action" value="taxebay_save_keys">' . wp_nonce_field('taxebay_save_keys', '_wpnonce', true, false)
-            . \Taxmod\WordPress\Admin\ListPage::toolbar([\Taxmod\Core\Renderer\ControlMarkup::button(\Taxmod\Core\Renderer\Control::saving('submit', '1', __('Save', 'taxebay'), __('Save', 'taxebay')))])
+            . Bar::buttons([\Taxmod\Core\Renderer\ControlMarkup::button(\Taxmod\Core\Renderer\Control::saving('submit', '1', __('Save', 'taxebay'), __('Save', 'taxebay')))])
             . $this->fields($notices)
             . '</form>';
 
