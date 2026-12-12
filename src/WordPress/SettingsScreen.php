@@ -90,7 +90,8 @@ final class SettingsScreen
             . (Settings::needsReconnect() ? '<p class="notice notice-warning inline">' . esc_html__('The module asks for more rights since your consent (listing offers). Press «Connect again».', 'taxebay') . '</p>' : '')
             . '<p>' . (self::sharedLayout() ? '' : $this->action('taxebay_check', __('Test connection', 'taxebay'), true) . ' ')
             . $this->action('taxebay_connect', __('Connect again', 'taxebay'), false) . ' '
-            . $this->action('taxebay_disconnect', __('Disconnect', 'taxebay'), false) . '</p>';
+            // Nacht-Review 12.12.: cutting the connection asks first, like «Delete access data» of the shared layout.
+            . $this->action('taxebay_disconnect', __('Disconnect', 'taxebay'), false, __('Disconnect from eBay? Fetching and reporting shipments stop until you connect again.', 'taxebay')) . '</p>';
     }
 
     /** The rest of the tab under the shared layout (D-981): eBay's deletion notice and the purchases. */
@@ -138,7 +139,7 @@ final class SettingsScreen
             ListPage::money((float) ($scale['base'] ?? 0)),
             ListPage::money((float) ($scale['step'] ?? 0)),
             (float) ($scale['cap'] ?? 0) > 0 ? ListPage::money((float) $scale['cap']) : '—'
-        )) . '</p><p>' . $this->action(Plugin::COMBINED_SHIPPING, __('Set as combined shipping at eBay', 'taxebay'), false) . '</p>'
+        )) . '</p><p>' . $this->action(Plugin::COMBINED_SHIPPING, __('Set as combined shipping at eBay', 'taxebay'), false, __('Write these postage rules to your eBay account?', 'taxebay')) . '</p>'
             . '<p class="description">' . esc_html__('Writes the rules «each additional item» and «maximum per order» to your eBay account (Sell Account API). Changed later in the sales module? Press again.', 'taxebay') . '</p>';
     }
 
@@ -148,8 +149,10 @@ final class SettingsScreen
         $formats = [Settings::INSERT_A6 => __('A6 (sheet printer)', 'taxebay'), Settings::INSERT_LABEL => __('62 mm label tape (Brother QL)', 'taxebay')];
 
         return '<h3>' . esc_html__('Shipping', 'taxebay') . '</h3><p><label for="taxebay-insert-format">' . esc_html__('Parcel insert', 'taxebay')
-            . '</label> ' . SelectMarkup::of('taxebay_insert_format', $formats, Settings::insertFormat(), false, attributes: ['id' => 'taxebay-insert-format']) . ' <a href="'
-            . esc_url(admin_url('admin.php?page=' . ShippingScreen::PAGE)) . '">' . esc_html__('Open eBay shipping', 'taxebay') . '</a></p>';
+            . '</label> ' . SelectMarkup::of('taxebay_insert_format', $formats, Settings::insertFormat(), false, attributes: ['id' => 'taxebay-insert-format']) . ' '
+            // Nacht-Review 12.12. (D-1682): the link leaves the settings for the shipping page — the shared link decides the tab.
+            . (class_exists(\Taxmod\WordPress\Admin\Link::class) ? \Taxmod\WordPress\Admin\Link::to(admin_url('admin.php?page=' . ShippingScreen::PAGE), __('Open eBay shipping', 'taxebay'))
+                : '<a href="' . esc_url(admin_url('admin.php?page=' . ShippingScreen::PAGE)) . '">' . esc_html__('Open eBay shipping', 'taxebay') . '</a>') . '</p>';
     }
 
     /** From modeller 0.1.49 the tab has the shared layout: access, fetching, settings (D-981). */
@@ -298,10 +301,10 @@ final class SettingsScreen
         return ['label' => $label, 'control' => '<code>' . esc_html($url) . '</code>'];
     }
 
-    private function action(string $action, string $label, bool $primary): string
+    private function action(string $action, string $label, bool $primary, string $confirm = ''): string
     {
         $url = wp_nonce_url(admin_url('admin-post.php?action=' . $action), $action);
 
-        return \Taxmod\WordPress\Admin\ListPage::button($label, $url, $primary);
+        return \Taxmod\WordPress\Admin\ListPage::button($label, $url, $primary, attributes: $confirm === '' ? [] : ['data-taxmod-confirm' => $confirm]);
     }
 }
