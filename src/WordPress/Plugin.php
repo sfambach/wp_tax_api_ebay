@@ -22,7 +22,7 @@ use TaxEbay\Core\Shipping\Parcels;
 use TaxEbay\Core\Shipping\Resends;
 use TaxEbay\Core\Shipping\ShippingClient;
 use TaxEbay\Core\Shipping\Stages;
-use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\StatusBar;
 
 /**
  * The boundary: menu, connect, the OAuth return, the connection test. It wires WordPress to the core and decides nothing.
@@ -47,7 +47,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.111';
+    public const VERSION    = '0.0.112';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
@@ -56,7 +56,7 @@ final class Plugin
      * D-1409, D-1415: the shared parser frame, HTTP block, ListPage::acting, ListPage::date/money/button (0.2.174, D-1500); the rights table
      * (0.2.237, D-1585); every button through ListPage::button/iconButton (0.2.305, D-1661).
      */
-    public const MIN_MODELLER = '0.2.305';
+    public const MIN_MODELLER = '0.2.316';
 
     /** The eBay connection is set up in the configuration (D-1585); the shipping page and its acts are shipping. */
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;
@@ -466,7 +466,7 @@ final class Plugin
      */
     public static function processBar(string $html, string $area): string
     {
-        if ($area !== 'outbound' || $html !== '' || ! current_user_can(self::SHIP_RIGHT) || ! method_exists(ListPage::class, 'steps')) {
+        if ($area !== 'outbound' || $html !== '' || ! current_user_can(self::SHIP_RIGHT) || ! method_exists(StatusBar::class, 'process')) {
             return $html;
         }
 
@@ -477,7 +477,7 @@ final class Plugin
             $steps[] = is_array($counts) && isset($counts[$stage]) ? [$stage, ShippingScreen::stageName($stage), (int) $counts[$stage]] : [$stage, ShippingScreen::stageName($stage)];
         }
 
-        return ListPage::steps($steps, '', static fn (string $stage): string => admin_url('admin.php?page=' . ShippingScreen::PAGE . '&tab=' . $stage));
+        return StatusBar::process($steps, '', static fn (string $stage): string => admin_url('admin.php?page=' . ShippingScreen::PAGE . '&tab=' . $stage));
     }
 
     /** The Etiketten module's script for 62 mm postage, attached by its handle only (D-1507). */
