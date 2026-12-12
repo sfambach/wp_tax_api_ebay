@@ -56,7 +56,7 @@ final class Plugin
      * D-1409, D-1415: the shared parser frame, HTTP block, ListPage::acting, ListPage::date/money/button (0.2.174, D-1500); the rights table
      * (0.2.237, D-1585); every button through ListPage::button/iconButton (0.2.305, D-1661).
      */
-    public const MIN_MODELLER = '0.2.316';
+    public const MIN_MODELLER = '0.2.382';
 
     /** The eBay connection is set up in the configuration (D-1585); the shipping page and its acts are shipping. */
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;
