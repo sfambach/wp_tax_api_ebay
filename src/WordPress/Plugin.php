@@ -600,7 +600,7 @@ final class Plugin
             $this->notice(false, $failure->getMessage());
         }
 
-        wp_safe_redirect(admin_url('admin.php?page=' . ShippingScreen::PAGE));
+        wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
         exit;
     }
 
@@ -675,7 +675,7 @@ final class Plugin
             $this->notice(false, $failure->getMessage());
         }
 
-        wp_safe_redirect(admin_url('admin.php?page=' . ShippingScreen::PAGE));
+        wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
         exit;
     }
 
@@ -714,7 +714,7 @@ final class Plugin
 
         if ($latest === null) {
             $this->notice(false, __('Nothing to take back.', 'taxebay'));
-            wp_safe_redirect(admin_url('admin.php?page=' . ShippingScreen::PAGE));
+            wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
             exit;
         }
 
@@ -723,7 +723,7 @@ final class Plugin
 
             if (! is_int($cancelled)) {
                 $this->notice(false, $cancelled instanceof \WP_Error ? $cancelled->get_error_message() : __('The stock module did not cancel the loss — is Taxmod Stock active?', 'taxebay'));
-                wp_safe_redirect(admin_url('admin.php?page=' . ShippingScreen::PAGE));
+                wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
                 exit;
             }
         }
@@ -740,7 +740,7 @@ final class Plugin
         Settings::saveStage($orders, in_array($stage, Stages::ALL, true) ? $stage : Stages::SHIPPED, time());
         /* translators: %s: eBay order numbers */
         $this->notice(true, sprintf(__('Resend of %s taken back.', 'taxebay'), implode(', ', $orders)));
-        wp_safe_redirect(admin_url('admin.php?page=' . ShippingScreen::PAGE));
+        wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
         exit;
     }
 
