@@ -5,6 +5,7 @@ namespace TaxEbay\WordPress;
 use Taxmod\WordPress\Admin\Bar;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Draw\SelectMarkup;
 
 /**
@@ -65,10 +66,10 @@ final class SettingsScreen
         }
 
         $html .= '<h3>' . esc_html__('URLs for the RuName at eBay', 'taxebay') . '</h3>'
-            . '<table class="form-table" role="presentation"><tbody>'
-            . $this->urlRow(__('Auth accepted URL', 'taxebay'), admin_url('admin-post.php?action=taxebay_return'))
-            . $this->urlRow(__('Auth declined URL', 'taxebay'), Plugin::settingsUrl())
-            . '</tbody></table>';
+            . ListPage::settings([
+                $this->urlRow(__('Auth accepted URL', 'taxebay'), admin_url('admin-post.php?action=taxebay_return')),
+                $this->urlRow(__('Auth declined URL', 'taxebay'), Plugin::settingsUrl()),
+            ]);
 
         $connection = Settings::connection();
         $html .= '<h3>' . esc_html__('eBay account', 'taxebay') . '</h3>';
@@ -188,10 +189,10 @@ final class SettingsScreen
     {
         $html = '<h3>' . esc_html__('Marketplace account deletion (required by eBay)', 'taxebay') . '</h3>'
             . '<p>' . esc_html__('Enter both values at eBay, then press «Send Test Notification» there.', 'taxebay') . '</p>'
-            . '<table class="form-table" role="presentation"><tbody>'
-            . $this->urlRow(__('Notification endpoint', 'taxebay'), AccountDeletionEndpoint::url())
-            . $this->urlRow(__('Verification token', 'taxebay'), AccountDeletionEndpoint::token())
-            . '</tbody></table>';
+            . ListPage::settings([
+                $this->urlRow(__('Notification endpoint', 'taxebay'), AccountDeletionEndpoint::url()),
+                $this->urlRow(__('Verification token', 'taxebay'), AccountDeletionEndpoint::token()),
+            ]);
         $problem = (string) get_option(AccountDeletionEndpoint::PROBLEM, '');
 
         if ($problem !== '') {
@@ -263,7 +264,7 @@ final class SettingsScreen
             . $this->fields($notices)
             . '</form>';
 
-        return \Taxmod\WordPress\Admin\ListPage::page(__('eBay connection', 'taxebay'), [], [['html' => $form]], Plugin::VERSION, 'eBay');
+        return Screen::settings(__('eBay connection', 'taxebay'), '', '', $form, Plugin::VERSION, 'eBay');
     }
 
     /** The secret is never sent back to the browser; an empty field keeps the stored one. */
@@ -273,23 +274,28 @@ final class SettingsScreen
         $hasSecret = $stored['client_secret'] !== '';
 
         return '<p>' . esc_html__('From your app at developer.ebay.com. The Cert ID is stored encrypted. Alternatively define TAXEBAY_CLIENT_ID, TAXEBAY_CLIENT_SECRET and TAXEBAY_RUNAME in wp-config.php.', 'taxebay') . '</p>'
-            . '<table class="form-table" role="presentation"><tbody>'
-            . $this->inputRow('client_id', __('App ID (Client ID)', 'taxebay'), 'text', $stored['client_id'], '')
-            . $this->inputRow('client_secret', __('Cert ID (Client Secret)', 'taxebay'), 'password', '', $hasSecret ? __('stored — leave empty to keep it', 'taxebay') : '')
-            . $this->inputRow('runame', __('RuName', 'taxebay'), 'text', $stored['runame'], '')
-            . '<tr><th scope="row">' . esc_html__('Environment', 'taxebay') . '</th><td><label>' . ListPage::field(InputKind::Flag, 'taxebay_sandbox', $stored['sandbox'] ? '1' : '0') . ' ' . esc_html__('Sandbox keyset', 'taxebay') . '</label></td></tr>'
-            . '</tbody></table>';
+            . ListPage::settings([
+                $this->inputRow('client_id', __('App ID (Client ID)', 'taxebay'), 'text', $stored['client_id'], ''),
+                $this->inputRow('client_secret', __('Cert ID (Client Secret)', 'taxebay'), 'password', '', $hasSecret ? __('stored — leave empty to keep it', 'taxebay') : ''),
+                $this->inputRow('runame', __('RuName', 'taxebay'), 'text', $stored['runame'], ''),
+                ['label' => __('Environment', 'taxebay'), 'control' => '<label>' . ListPage::field(InputKind::Flag, 'taxebay_sandbox', $stored['sandbox'] ? '1' : '0') . ' ' . esc_html__('Sandbox keyset', 'taxebay') . '</label>'],
+            ]);
     }
 
-    private function inputRow(string $name, string $label, string $type, string $value, string $placeholder): string
+    /** @return array{label: string, control: string, for: string} a row of {@see ListPage::settings()} */
+    private function inputRow(string $name, string $label, string $type, string $value, string $placeholder): array
     {
-        return '<tr><th scope="row"><label for="taxebay-' . esc_attr($name) . '">' . esc_html($label) . '</label></th>'
-            . '<td>' . ListPage::field($type === 'password' ? InputKind::Secret : InputKind::Line, 'taxebay_' . $name, $value, ['id' => 'taxebay-' . $name, 'size' => 40, 'placeholder' => $placeholder]) . '</td></tr>';
+        return [
+            'label'   => $label,
+            'control' => ListPage::field($type === 'password' ? InputKind::Secret : InputKind::Line, 'taxebay_' . $name, $value, ['id' => 'taxebay-' . $name, 'size' => 40, 'placeholder' => $placeholder]),
+            'for'     => 'taxebay-' . $name,
+        ];
     }
 
-    private function urlRow(string $label, string $url): string
+    /** @return array{label: string, control: string} a row of {@see ListPage::settings()}: a value to copy, no field */
+    private function urlRow(string $label, string $url): array
     {
-        return '<tr><th scope="row">' . esc_html($label) . '</th><td><code>' . esc_html($url) . '</code></td></tr>';
+        return ['label' => $label, 'control' => '<code>' . esc_html($url) . '</code>'];
     }
 
     private function action(string $action, string $label, bool $primary): string

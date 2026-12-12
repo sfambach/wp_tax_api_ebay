@@ -3,6 +3,7 @@
 namespace TaxEbay\WordPress;
 
 use Taxmod\WordPress\Admin\Bar;
+use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\StatusBar;
 use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Description\InputKind;
@@ -65,10 +66,15 @@ final class ShippingScreen
     /** Live checks 50/52: the stock lots of «Send again» come when the dialog opens — the stock module reads its whole book for them. */
     public const LOSS_LOTS = 'taxebay_loss_lots';
 
-    /** D-1373, G16: the page in the shared template (heading, then its one section). */
-    private static function framed(string $body): string
+    /**
+     * D-1373, G16, D-1665: the page kind «Liste» — the stage views at the top, then the one list with its head «eBay shipping (n)»
+     * (D-1526), its bar and its table. Without a list (eBay did not answer) the reason stands at the top instead.
+     *
+     * @param array{count: int, notice: string, bar: string, table: string}|null $list `notice`, `bar`, `table` escaped HTML
+     */
+    private static function framed(string $top, ?array $list = null): string
     {
-        return ListPage::page(__('eBay shipping', 'taxebay'), [], [['html' => $body]], Plugin::VERSION, 'eBay');
+        return Screen::list(__('eBay shipping', 'taxebay'), $list === null ? [] : [['kinds' => __('eBay shipping', 'taxebay')] + $list], $top, Plugin::VERSION, 'eBay');
     }
 
     /**
@@ -129,20 +135,19 @@ final class ShippingScreen
         $this->guides = in_array($tab, [Stages::OPEN, Stages::PACKED], true)
             ? self::guidesOf(array_merge([], ...array_map(static fn (array $parcel): array => array_map(static fn (OpenShipment $sale): string => $sale->orderId, $parcel), $shown)))
             : [];
-        // D-1462/D-1500: search, filters and «refresh» stand in the list's one bar.
-        $html .= StatusBar::views($tabs, $tab, static fn (string $stage): string => self::url($list, ['tab' => $stage]))
-            . Bar::bulk(
-                self::BULK_FORM,
-                self::STAGE,
-                $bulk,
-                /* translators: %d: number of parcels */
-                sprintf(_n('%d parcel', '%d parcels', count($shown), 'taxebay'), count($shown)),
-                ListPage::filters(self::SEARCH_FORM, [
-                    ['label', ['' => __('All labels', 'taxebay'), ParcelList::LABEL_EBAY => __('eBay label', 'taxebay'), ParcelList::LABEL_OWN => __('Own label', 'taxebay')], $list->label, __('Label', 'taxebay')],
-                    ['paid', ['' => __('Paid and unpaid', 'taxebay'), ParcelList::PAID => __('Paid', 'taxebay'), ParcelList::UNPAID => __('Not paid yet', 'taxebay')], $list->paid, __('Payment', 'taxebay')],
-                ]) . self::refreshAll($shown, $tab, $carrier),
-                search: ListPage::searchBox(self::SEARCH_FORM, $list->search, __('Order, buyer, item, tracking…', 'taxebay'), array_filter(['page' => self::PAGE, 'tab' => $tab, 'orderby' => $list->orderBy === 'date' ? '' : $list->orderBy, 'order' => $list->descending ? 'desc' : '']), __('Search parcels', 'taxebay'))
-            );
+        // D-1462/D-1500: search, filters and «refresh» stand in the list's one bar; D-1526: the count in the list's head.
+        $views = StatusBar::views($tabs, $tab, static fn (string $stage): string => self::url($list, ['tab' => $stage]));
+        $bar   = Bar::bulk(
+            self::BULK_FORM,
+            self::STAGE,
+            $bulk,
+            '',
+            ListPage::filters(self::SEARCH_FORM, [
+                ['label', ['' => __('All labels', 'taxebay'), ParcelList::LABEL_EBAY => __('eBay label', 'taxebay'), ParcelList::LABEL_OWN => __('Own label', 'taxebay')], $list->label, __('Label', 'taxebay')],
+                ['paid', ['' => __('Paid and unpaid', 'taxebay'), ParcelList::PAID => __('Paid', 'taxebay'), ParcelList::UNPAID => __('Not paid yet', 'taxebay')], $list->paid, __('Payment', 'taxebay')],
+            ]) . self::refreshAll($shown, $tab, $carrier),
+            search: ListPage::searchBox(self::SEARCH_FORM, $list->search, __('Order, buyer, item, tracking…', 'taxebay'), array_filter(['page' => self::PAGE, 'tab' => $tab, 'orderby' => $list->orderBy === 'date' ? '' : $list->orderBy, 'order' => $list->descending ? 'desc' : '']), __('Search parcels', 'taxebay'))
+        );
 
         $rows = '';
 
@@ -154,13 +159,18 @@ final class ShippingScreen
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('Nothing here.', 'taxebay') . '</td></tr>';
         }
 
-        return self::framed($html . Table::list([
-            self::column($list, 'date', __('Order', 'taxebay'), '12em'),
-            self::column($list, 'buyer', __('Buyer', 'taxebay'), '13em'),
-            [__('Items', 'taxebay')],
-            self::column($list, 'total', __('Total', 'taxebay'), '7em'),
-            [__('Tracking number', 'taxebay'), '12em'],
-        ], $rows) . self::dhlChoices($dhlLabels));
+        return self::framed($views, [
+            'count'  => count($shown),
+            'notice' => $html,
+            'bar'    => $bar,
+            'table'  => Table::list([
+                self::column($list, 'date', __('Order', 'taxebay'), '12em'),
+                self::column($list, 'buyer', __('Buyer', 'taxebay'), '13em'),
+                [__('Items', 'taxebay')],
+                self::column($list, 'total', __('Total', 'taxebay'), '7em'),
+                [__('Tracking number', 'taxebay'), '12em'],
+            ], $rows) . self::dhlChoices($dhlLabels),
+        ]);
     }
 
     /** @return array{0: string, 1: string, 2: string, 3: string} a sortable column for Table::list() */
