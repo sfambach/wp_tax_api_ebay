@@ -11,6 +11,7 @@
  * License:           PolyForm Noncommercial 1.0.0
  * License URI:       https://polyformproject.org/licenses/noncommercial/1.0.0/
  * Text Domain:       taxebay
+ * Domain Path:       /languages
  * GitHub Plugin URI: sfambach/wp_tax_api_ebay
  * Primary Branch:    main
  *

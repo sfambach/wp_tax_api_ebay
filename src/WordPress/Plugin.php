@@ -96,7 +96,13 @@ final class Plugin
     {
         $plugin = new self();
 
-        // D-1500: the German texts in languages/ — WordPress finds a plugin's own folder only when asked.
+        // D-1500: the German texts in languages/ — WordPress finds a plugin's own folder only when asked. Earth-e2e 21.12.: the
+        // folder is named at once, so a text asked for before init (just-in-time loading) looks there too, and the header's
+        // «Domain Path» keeps get_plugin_data() from pointing the domain at the plugin folder itself (messages came in English).
+        if (isset($GLOBALS['wp_textdomain_registry']) && $GLOBALS['wp_textdomain_registry'] instanceof \WP_Textdomain_Registry) {
+            $GLOBALS['wp_textdomain_registry']->set_custom_path('taxebay', dirname(__DIR__, 2) . '/languages');
+        }
+
         add_action('init', static fn () => load_plugin_textdomain('taxebay', false, dirname(plugin_basename(dirname(__DIR__, 2) . '/wp-tax-api-ebay.php')) . '/languages'), 1);
 
         // An older modeller than MIN_MODELLER says so — asked by version, not by loading its classes (D-1187).
