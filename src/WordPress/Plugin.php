@@ -484,7 +484,7 @@ final class Plugin
             $steps[] = is_array($counts) && isset($counts[$stage]) ? [$stage, ShippingScreen::stageName($stage), (int) $counts[$stage]] : [$stage, ShippingScreen::stageName($stage)];
         }
 
-        return StatusBar::process($steps, '', static fn (string $stage): string => admin_url('admin.php?page=' . ShippingScreen::PAGE . '&tab=' . $stage));
+        return StatusBar::process($steps, '', static fn (string $stage): string => ShippingScreen::address(['tab' => $stage]));
     }
 
     /** The Etiketten module's script for 62 mm postage, attached by its handle only (D-1507). */
@@ -607,7 +607,7 @@ final class Plugin
             $this->notice(false, $failure->getMessage());
         }
 
-        wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
+        wp_safe_redirect(wp_get_referer() ?: ShippingScreen::address());
         exit;
     }
 
@@ -682,7 +682,7 @@ final class Plugin
             $this->notice(false, $failure->getMessage());
         }
 
-        wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
+        wp_safe_redirect(wp_get_referer() ?: ShippingScreen::address());
         exit;
     }
 
@@ -708,7 +708,7 @@ final class Plugin
             $this->notice(true, sprintf(__('Tracking number %s kept for the new parcel.', 'taxebay'), $tracking));
         }
 
-        wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
+        wp_safe_redirect(wp_get_referer() ?: ShippingScreen::address());
         exit;
     }
 
@@ -730,7 +730,7 @@ final class Plugin
             ));
         }
 
-        wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
+        wp_safe_redirect(wp_get_referer() ?: ShippingScreen::address());
         exit;
     }
 
@@ -743,7 +743,7 @@ final class Plugin
 
         if ($latest === null) {
             $this->notice(false, __('Nothing to take back.', 'taxebay'));
-            wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
+            wp_safe_redirect(wp_get_referer() ?: ShippingScreen::address());
             exit;
         }
 
@@ -752,7 +752,7 @@ final class Plugin
 
             if (! is_int($cancelled)) {
                 $this->notice(false, $cancelled instanceof \WP_Error ? $cancelled->get_error_message() : __('The stock module did not cancel the loss — is Taxmod Stock active?', 'taxebay'));
-                wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
+                wp_safe_redirect(wp_get_referer() ?: ShippingScreen::address());
                 exit;
             }
         }
@@ -769,7 +769,7 @@ final class Plugin
         Settings::saveStage($orders, in_array($stage, Stages::ALL, true) ? $stage : Stages::SHIPPED, time());
         /* translators: %s: eBay order numbers */
         $this->notice(true, sprintf(__('Resend of %s taken back.', 'taxebay'), implode(', ', $orders)));
-        wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
+        wp_safe_redirect(wp_get_referer() ?: ShippingScreen::address());
         exit;
     }
 
@@ -815,7 +815,7 @@ final class Plugin
             Settings::saveStage($orders, $stage, time());
         }
 
-        wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
+        wp_safe_redirect(wp_get_referer() ?: ShippingScreen::address());
         exit;
     }
 
@@ -1297,7 +1297,7 @@ final class Plugin
         $this->notice(true, __('Refresh is queued and runs in the background; the result shows here on the next page view.', 'taxebay'));
 
         $open = isset($_GET[ShippingScreen::OPEN_HISTORY]) ? sanitize_text_field(wp_unslash($_GET[ShippingScreen::OPEN_HISTORY])) : '';
-        $back = remove_query_arg(ShippingScreen::OPEN_HISTORY, wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
+        $back = remove_query_arg(ShippingScreen::OPEN_HISTORY, wp_get_referer() ?: ShippingScreen::address());
         wp_safe_redirect($open === '' ? $back : add_query_arg(ShippingScreen::OPEN_HISTORY, rawurlencode($open), $back));
         exit;
     }
@@ -1558,7 +1558,7 @@ final class Plugin
         }
 
         $back = (string) wp_get_referer();
-        wp_die(esc_html($message), esc_html__('eBay', 'taxebay'), ['response' => 200, 'link_url' => esc_url($back !== '' ? $back : admin_url('admin.php?page=' . ShippingScreen::PAGE)), 'link_text' => esc_html__('Back', 'taxebay')]);
+        wp_die(esc_html($message), esc_html__('eBay', 'taxebay'), ['response' => 200, 'link_url' => esc_url($back !== '' ? $back : ShippingScreen::address()), 'link_text' => esc_html__('Back', 'taxebay')]);
     }
 
     private function guard(string $action): void
