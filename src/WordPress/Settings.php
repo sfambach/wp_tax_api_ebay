@@ -5,6 +5,7 @@ namespace TaxEbay\WordPress;
 use Taxmod\Core\Exception\SecretDoesNotOpen;
 use TaxEbay\Core\Api\Environment;
 use TaxEbay\Core\OAuth\AppKeys;
+use TaxEbay\Core\Shipping\Notes;
 use TaxEbay\Core\Shipping\Resends;
 use TaxEbay\Core\Shipping\Stages;
 use Taxmod\Core\Import\SecretBox;
@@ -35,6 +36,8 @@ final class Settings
     public const DISPUTES = 'taxmod_ebay_disputes';
     /** Parcels sent a second time (D-1168), per order. */
     public const RESENDS = 'taxmod_ebay_resends';
+    /** His own note per parcel (Stefan 2026-12-21), per order. */
+    public const NOTES = 'taxmod_ebay_notes';
     private const PACKED_BEFORE_STAGES = 'taxmod_ebay_packed';
     public const INSERT_A6 = 'a6';
     public const INSERT_LABEL = 'label62';
@@ -292,6 +295,20 @@ final class Settings
     public static function saveResends(array $resends): void
     {
         update_option(self::RESENDS, Resends::kept($resends, time()), false);
+    }
+
+    /** @return array<string, array{text: string, at: int, who: string}> order id → his note on the parcel */
+    public static function notes(): array
+    {
+        $stored = get_option(self::NOTES, []);
+
+        return Notes::kept(is_array($stored) ? $stored : [], time());
+    }
+
+    /** @param list<string> $orderIds an empty text takes the note off */
+    public static function saveNote(array $orderIds, string $text, string $who, int $now): void
+    {
+        update_option(self::NOTES, Notes::kept(Notes::set(self::notes(), $orderIds, $text, $who, $now), $now), false);
     }
 
     /** @return array<string, string> order id → tracking numbers, comma-separated */

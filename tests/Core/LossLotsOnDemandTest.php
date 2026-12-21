@@ -15,7 +15,7 @@ final class LossLotsOnDemandTest extends TestCase
 
         self::assertSame(1, substr_count($plugin, 'apply_filters(self::LOSS_LOTS'));
         self::assertMatchesRegularExpression('/function handleLossLots\(\): void\s*\{\s*\$this->guard\(ShippingScreen::LOSS_LOTS\);\s*\$lots = has_filter\(self::LOSS_LOTS\) \? \(array\) apply_filters\(self::LOSS_LOTS/', $plugin);
-        self::assertStringContainsString('bool $stockLots = false): string', $screen);
+        self::assertMatchesRegularExpression('/bool \$stockLots = false[,)]/', $screen);
         self::assertStringContainsString("'data-taxebay-lots' => '1'", $screen);
     }
 

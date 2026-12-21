@@ -12,6 +12,7 @@ use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxEbay\Core\Shipping\InsertGuides;
+use TaxEbay\Core\Shipping\Notes;
 use TaxEbay\Core\Shipping\OpenShipment;
 use TaxEbay\Core\Shipping\ParcelList;
 use TaxEbay\Core\Shipping\Parcels;
@@ -31,6 +32,9 @@ final class ShippingScreen
     private array $resends = [];
 
     private bool $stockLots = false;
+
+    /** @var array<string, array{text: string, at: int, who: string}> order id → his note on the parcel */
+    private array $notes = [];
 
     /** @var array<string, list<array{item: string, addresses: list<string>}>> D-1690: order id → its items' instructions */
     private array $guides = [];
@@ -65,6 +69,8 @@ final class ShippingScreen
     public const RESEND_UNDO = 'taxebay_resend_undo';
     /** Live checks 50/52: the stock lots of «Send again» come when the dialog opens — the stock module reads its whole book for them. */
     public const LOSS_LOTS = 'taxebay_loss_lots';
+    /** Stefan 2026-12-21 «notiz hinzufügen»: his own note on a parcel, shown in the row. */
+    public const NOTE = 'taxebay_note';
 
     /**
      * D-1373, G16, D-1665: the page kind «Liste» — the stage views at the top, then the one list with its head «eBay shipping (n)»
@@ -90,11 +96,13 @@ final class ShippingScreen
      * @param array<string, list<array{kind: string, id: string, status: string, respond_by: string}>> $disputes order id → open inquiries and cases
      * @param array<string, list<array<string, mixed>>> $resends order id → its resends (D-1168); `mixed`: Resends' note
      * @param bool $stockLots whether the stock module offers lots the goods of a resend can leave; the dialog fetches them when it opens
+     * @param array<string, array{text: string, at: int, who: string}> $notes order id → his note on the parcel
      */
-    public function page(array|string $open, array $notices, string $seller, array $stages, string $tab, int $now, ParcelList $list = new ParcelList(), array $dhlLabels = [], array $carrier = [], array $labelLinks = [], array $disputes = [], array $resends = [], bool $stockLots = false): string
+    public function page(array|string $open, array $notices, string $seller, array $stages, string $tab, int $now, ParcelList $list = new ParcelList(), array $dhlLabels = [], array $carrier = [], array $labelLinks = [], array $disputes = [], array $resends = [], bool $stockLots = false, array $notes = []): string
     {
         $this->resends = $resends;
         $this->stockLots = $stockLots;
+        $this->notes = $notes;
 
         $tab = in_array($tab, Stages::ALL, true) ? $tab : Stages::OPEN;
         $html = '';
@@ -267,7 +275,8 @@ final class ShippingScreen
                     __('shipped %d days ago — ask after it?', 'taxebay'),
                     intdiv($now - (int) $since, 86400)
                 )) . '</small>' : '')
-                . self::disputeNotes($disputes),
+                . self::disputeNotes($disputes)
+                . $this->noteLine($ids),
             esc_html($first->buyer) . ($place === '' ? '' : '<br><small>' . esc_html($place) . '</small>'),
             implode('<br>', $items),
             esc_html(ListPage::money(ParcelList::total($parcel), $first->currency)),
@@ -300,6 +309,8 @@ final class ShippingScreen
         if ($next === Stages::SHIPPED && ! $labelled) {
             $next = null;
         }
+
+        $buttons .= $this->noteButton($ids, $orders, $key);
 
         if ($back !== null) {
             $buttons .= $this->stageButton($orders, $back, '←', false, sprintf(
@@ -500,6 +511,42 @@ final class ShippingScreen
         $html .= self::resendForm(self::RESEND_UNDO, $orders, ListPage::dialogAction($key . '-resend-undo', __('Take resend back', 'taxebay'), __('Take resend back', 'taxebay'), $undo, 'go', '1', __('Take back', 'taxebay')));
 
         return '<p class="taxmod-flush taxmod-space-below taxmod-right">' . $html . '</p>';
+    }
+
+    /**
+     * His note under the order, with the day he wrote it.
+     *
+     * @param list<string> $ids
+     */
+    private function noteLine(array $ids): string
+    {
+        $note = Notes::of($this->notes, $ids);
+
+        if ($note === null) {
+            return '';
+        }
+
+        return '<br><small class="taxmod-pre-wrap">' . esc_html__('Note:', 'taxebay') . ' ' . esc_html($note['text'])
+            . ' <span class="taxmod-quiet">(' . esc_html(ListPage::date($note['at'])) . ')</span></small>';
+    }
+
+    /**
+     * Adds, changes or — emptied — takes off his note, in the modeller's dialog from the row's buttons.
+     *
+     * @param list<string> $ids
+     */
+    private function noteButton(array $ids, string $orders, string $key): string
+    {
+        if (! method_exists(ListPage::class, 'dialogAction')) {
+            return '';
+        }
+
+        $note = Notes::of($this->notes, $ids);
+        $label = $note === null ? __('Add note', 'taxebay') : __('Change note', 'taxebay');
+        $body = '<p><label>' . esc_html__('Note', 'taxebay') . '<br>' . ListPage::field(InputKind::LongText, 'note', $note['text'] ?? '', ['rows' => 3, 'columns' => 40, 'placeholder' => __('e.g. asked the buyer on …', 'taxebay')]) . '</label></p>'
+            . '<p class="description">' . esc_html__('Shown in the row under the order. Only here — eBay and the buyer see nothing of it. Empty the field to take the note off.', 'taxebay') . '</p>';
+
+        return self::resendForm(self::NOTE, $orders, ListPage::dialogAction($key . '-note', $label, $label, $body, 'go', '1', __('Save', 'taxebay'), icon: 'edit', tooltip: $label));
     }
 
     private static function resendForm(string $action, string $orders, string $dialog): string
