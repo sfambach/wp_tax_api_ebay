@@ -40,6 +40,8 @@ final class ShippingScreen
     private array $guides = [];
 
     public const PAGE = 'taxebay-shipping';
+    /** Stefan 21.12. «Das Menü ist nicht da»: the stock module frames module pages here, with the Logistik navigation (D-1053). */
+    private const FRAME = 'taxmod-lager-modul';
     public const SHIP = 'taxebay_ship';
     public const INSERT = 'taxebay_insert';
 
@@ -154,7 +156,7 @@ final class ShippingScreen
                 ['label', ['' => __('All labels', 'taxebay'), ParcelList::LABEL_EBAY => __('eBay label', 'taxebay'), ParcelList::LABEL_OWN => __('Own label', 'taxebay')], $list->label, __('Label', 'taxebay')],
                 ['paid', ['' => __('Paid and unpaid', 'taxebay'), ParcelList::PAID => __('Paid', 'taxebay'), ParcelList::UNPAID => __('Not paid yet', 'taxebay')], $list->paid, __('Payment', 'taxebay')],
             ]) . self::refreshAll($shown, $tab, $carrier),
-            search: ListPage::searchBox(self::SEARCH_FORM, $list->search, __('Order, buyer, item, tracking…', 'taxebay'), array_filter(['page' => self::PAGE, 'tab' => $tab, 'orderby' => $list->orderBy === 'date' ? '' : $list->orderBy, 'order' => $list->descending ? 'desc' : '']), __('Search parcels', 'taxebay'))
+            search: ListPage::searchBox(self::SEARCH_FORM, $list->search, __('Order, buyer, item, tracking…', 'taxebay'), array_filter(self::where() + ['tab' => $tab, 'orderby' => $list->orderBy === 'date' ? '' : $list->orderBy, 'order' => $list->descending ? 'desc' : '']), __('Search parcels', 'taxebay'))
         );
 
         $rows = '';
@@ -216,8 +218,7 @@ final class ShippingScreen
      */
     private static function url(ParcelList $list, array $change): string
     {
-        $query = array_filter([
-            'page'    => self::PAGE,
+        $query = array_filter(self::where() + [
             's'       => trim($list->search),
             'label'   => $list->label,
             'paid'    => $list->paid,
@@ -226,6 +227,23 @@ final class ShippingScreen
         ]);
 
         return admin_url('admin.php?' . http_build_query(array_filter(array_merge($query, $change)), '', '&'));
+    }
+
+    /**
+     * Where the page lives: inside the Logistik frame of the stock module when it is there (its navigation stays beside the
+     * page), else the page on its own.
+     *
+     * @return array{page: string, module?: string}
+     */
+    public static function where(): array
+    {
+        return defined('TAXMOD_STOCK_VERSION') ? ['page' => self::FRAME, 'module' => self::PAGE] : ['page' => self::PAGE];
+    }
+
+    /** @param array<string, string> $query */
+    public static function address(array $query = []): string
+    {
+        return add_query_arg(self::where() + $query, admin_url('admin.php'));
     }
 
     public static function stageName(string $stage): string

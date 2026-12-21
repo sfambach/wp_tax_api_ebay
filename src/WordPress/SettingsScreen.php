@@ -151,8 +151,8 @@ final class SettingsScreen
         return '<h3>' . esc_html__('Shipping', 'taxebay') . '</h3><p><label for="taxebay-insert-format">' . esc_html__('Parcel insert', 'taxebay')
             . '</label> ' . SelectMarkup::of('taxebay_insert_format', $formats, Settings::insertFormat(), false, attributes: ['id' => 'taxebay-insert-format']) . ' '
             // Nacht-Review 12.12. (D-1682): the link leaves the settings for the shipping page — the shared link decides the tab.
-            . (class_exists(\Taxmod\WordPress\Admin\Link::class) ? \Taxmod\WordPress\Admin\Link::to(admin_url('admin.php?page=' . ShippingScreen::PAGE), __('Open eBay shipping', 'taxebay'))
-                : '<a href="' . esc_url(admin_url('admin.php?page=' . ShippingScreen::PAGE)) . '">' . esc_html__('Open eBay shipping', 'taxebay') . '</a>') . '</p>';
+            . (class_exists(\Taxmod\WordPress\Admin\Link::class) ? \Taxmod\WordPress\Admin\Link::to(ShippingScreen::address(), __('Open eBay shipping', 'taxebay'))
+                : '<a href="' . esc_url(ShippingScreen::address()) . '">' . esc_html__('Open eBay shipping', 'taxebay') . '</a>') . '</p>';
     }
 
     /** From modeller 0.1.49 the tab has the shared layout: access, fetching, settings (D-981). */

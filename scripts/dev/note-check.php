@@ -62,6 +62,12 @@ $check(str_contains($page(), 'asked again') && ! str_contains($page(), 'asked th
 Settings::saveNote([$order], '   ', 'admin', $now);
 $check(Settings::notes() === [] && ! str_contains($page(), esc_html__('Note:', 'taxebay')), 'an emptied note is taken off again');
 
+// Stefan 21.12. «Das Menü ist nicht da»: tabs and search stay inside the Logistik frame when the stock module draws it.
+$framed = defined('TAXMOD_STOCK_VERSION');
+// esc_url() writes «&» as &#038;, esc_attr() as &amp;.
+$check(! $framed || (preg_match('~page=taxmod-lager-modul(&amp;|&#038;|&)module=taxebay-shipping(&amp;|&#038;|&)tab=~', $html) === 1 && ! str_contains($html, 'page=taxebay-shipping')), 'tab links stay in the Logistik frame' . ($framed ? '' : ' (no stock module here)'));
+$check(! $framed || str_contains($html, 'name="module" value="taxebay-shipping"'), 'the search keeps the frame');
+
 $before === null ? delete_option(Settings::NOTES) : update_option(Settings::NOTES, $before, false);
 
 echo $red === 0 ? "note-check: all green\n" : "note-check: {$red} FAIL\n";
