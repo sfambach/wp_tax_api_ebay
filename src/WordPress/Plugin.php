@@ -47,7 +47,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.113';
+    public const VERSION    = '0.0.114';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
@@ -62,7 +62,7 @@ final class Plugin
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;
 
     /** The acts of the shipping page; every other act changes the connection. */
-    private const SHIPPING_ACTS = [ShippingScreen::SHIP, ShippingScreen::RESEND, ShippingScreen::RESEND_TRACKING, ShippingScreen::RESEND_UNDO, ShippingScreen::STAGE, ShippingScreen::LABEL_PDF, ShippingScreen::LABEL_PRINTED, ShippingScreen::LABEL_MATCH, ShippingScreen::INSERT, ShippingScreen::DHL_REFRESH, ShippingScreen::LOSS_LOTS];
+    private const SHIPPING_ACTS = [ShippingScreen::SHIP, ShippingScreen::RESEND, ShippingScreen::RESEND_TRACKING, ShippingScreen::RESEND_UNDO, ShippingScreen::NOTE, ShippingScreen::STAGE, ShippingScreen::LABEL_PDF, ShippingScreen::LABEL_PRINTED, ShippingScreen::LABEL_MATCH, ShippingScreen::INSERT, ShippingScreen::DHL_REFRESH, ShippingScreen::LOSS_LOTS];
     public const PAGE       = 'taxebay';
 
     /** The OAuth state of one user's pending consent — it plays the nonce for the return from eBay. */
@@ -161,6 +161,7 @@ final class Plugin
             add_action('admin_post_' . ShippingScreen::RESEND_TRACKING, $plugin->safely($plugin->handleResendTracking(...)));
             add_action('admin_post_' . ShippingScreen::RESEND_UNDO, $plugin->safely($plugin->handleResendUndo(...)));
             add_action('admin_post_' . ShippingScreen::LOSS_LOTS, $plugin->safely($plugin->handleLossLots(...)));
+            add_action('admin_post_' . ShippingScreen::NOTE, $plugin->safely($plugin->handleNote(...)));
         }
     }
 
@@ -451,7 +452,7 @@ final class Plugin
             // Live checks 50/52: the lots come when a resend dialog opens (handleLossLots); the stock module reads its whole book for them.
             $stockLots = in_array($tab, Resends::FROM, true) && has_filter(self::LOSS_LOTS);
 
-            print (new ShippingScreen())->page($open, $this->takeNotices(), self::seller(), $stages, $tab, time(), $list, $labels, $carrier, is_array($open) ? self::labelsByOrder($open, $labels) : [], $disputes, Settings::resends(), $stockLots);
+            print (new ShippingScreen())->page($open, $this->takeNotices(), self::seller(), $stages, $tab, time(), $list, $labels, $carrier, is_array($open) ? self::labelsByOrder($open, $labels) : [], $disputes, Settings::resends(), $stockLots, Settings::notes());
         });
 
         if ($hook !== false) {
@@ -699,6 +700,28 @@ final class Plugin
 
             /* translators: %s: tracking number */
             $this->notice(true, sprintf(__('Tracking number %s kept for the new parcel.', 'taxebay'), $tracking));
+        }
+
+        wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
+        exit;
+    }
+
+    /** Stefan 2026-12-21 «notiz hinzufügen»: his note on the parcel; an empty one takes it off again. */
+    public function handleNote(): void
+    {
+        $this->guard(ShippingScreen::NOTE);
+        $orders = self::orderIds(isset($_POST['orders']) ? sanitize_text_field(wp_unslash($_POST['orders'])) : '');
+        $text = isset($_POST['note']) ? sanitize_textarea_field(wp_unslash($_POST['note'])) : '';
+
+        if ($orders === []) {
+            $this->notice(false, __('No order named.', 'taxebay'));
+        } else {
+            Settings::saveNote($orders, $text, wp_get_current_user()->display_name, time());
+            $this->notice(true, sprintf(
+                /* translators: %s: eBay order numbers */
+                trim($text) === '' ? __('Note on %s taken off.', 'taxebay') : __('Note on %s saved.', 'taxebay'),
+                implode(', ', $orders)
+            ));
         }
 
         wp_safe_redirect(wp_get_referer() ?: admin_url('admin.php?page=' . ShippingScreen::PAGE));
