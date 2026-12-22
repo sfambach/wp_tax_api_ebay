@@ -62,7 +62,7 @@ final class Plugin
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;
 
     /** The acts of the shipping page; every other act changes the connection. */
-    private const SHIPPING_ACTS = [ShippingScreen::SHIP, ShippingScreen::RESEND, ShippingScreen::RESEND_TRACKING, ShippingScreen::RESEND_UNDO, ShippingScreen::NOTE, ShippingScreen::STAGE, ShippingScreen::LABEL_PDF, ShippingScreen::LABEL_PRINTED, ShippingScreen::LABEL_MATCH, ShippingScreen::INSERT, ShippingScreen::DHL_REFRESH, ShippingScreen::LOSS_LOTS];
+    private const SHIPPING_ACTS = [ShippingScreen::SHIP, ShippingScreen::RESEND, ShippingScreen::RESEND_TRACKING, ShippingScreen::RESEND_UNDO, ShippingScreen::NOTE, ShippingScreen::STAGE, ShippingScreen::LABEL_PDF, ShippingScreen::LABEL_PRINTED, ShippingScreen::LABEL_MATCH, ShippingScreen::INSERT, ShippingScreen::DHL_REFRESH, ShippingScreen::LOSS_LOTS, ShippingScreen::BULK_REFRESH, ShippingScreen::BULK_LABEL, ShippingScreen::BULK_INSERT];
     public const PAGE       = 'taxebay';
 
     /** The OAuth state of one user's pending consent — it plays the nonce for the return from eBay. */
@@ -171,6 +171,9 @@ final class Plugin
             add_action('admin_post_' . ShippingScreen::LABEL_PRINTED, $plugin->safely($plugin->handleLabelPrinted(...)));
             add_action('admin_post_' . ShippingScreen::LABEL_MATCH, $plugin->safely($plugin->handleLabelMatch(...)));
             add_action('admin_post_' . ShippingScreen::DHL_REFRESH, $plugin->safely($plugin->handleDhlRefresh(...)));
+            add_action('admin_post_' . ShippingScreen::BULK_REFRESH, $plugin->safely($plugin->handleBulkRefresh(...)));
+            add_action('admin_post_' . ShippingScreen::BULK_LABEL, $plugin->safely($plugin->handleBulkPrint(...)));
+            add_action('admin_post_' . ShippingScreen::BULK_INSERT, $plugin->safely($plugin->handleBulkPrint(...)));
             add_action('admin_post_' . ShippingScreen::RESEND, $plugin->safely($plugin->handleResend(...)));
             add_action('admin_post_' . ShippingScreen::RESEND_TRACKING, $plugin->safely($plugin->handleResendTracking(...)));
             add_action('admin_post_' . ShippingScreen::RESEND_UNDO, $plugin->safely($plugin->handleResendUndo(...)));
@@ -510,6 +513,27 @@ final class Plugin
         // D-1595: the insert as a picture through the same print dialog; the Dancing Script of his signature (his wish 2026-10-23).
         wp_enqueue_style('taxebay-insert-font', 'https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&display=block', [], null);
         wp_enqueue_script('taxebay-insert-picture', plugins_url('assets/insert-picture.js', $main), [self::LABEL62], self::VERSION, true);
+        // Matrix no. 4: the ticked rows print one after the other through the row's own functions of the two scripts above.
+        wp_enqueue_script('taxebay-bulk-print', plugins_url('assets/bulk-print.js', $main), ['taxebay-label-link', 'taxebay-insert-picture'], self::VERSION, true);
+        wp_localize_script('taxebay-bulk-print', 'taxebayBulk', [
+            'label'     => ShippingScreen::BULK_LABEL,
+            'insert'    => ShippingScreen::BULK_INSERT,
+            /* translators: %s: eBay order numbers */
+            'printed'   => __('Label for %s printed.', 'taxebay'),
+            /* translators: %s: eBay order numbers */
+            'inserted'  => __('Insert for %s printed.', 'taxebay'),
+            /* translators: %s: eBay order numbers */
+            'cancelled' => __('%s not printed: the print dialog was closed.', 'taxebay'),
+            /* translators: 1: eBay order numbers, 2: the reason */
+            'failed'    => __('%1$s not printed: %2$s', 'taxebay'),
+            /* translators: %s: eBay order numbers */
+            'noLabel'   => __('%s has no label to print here: own label, or not in «Open» or «Packed».', 'taxebay'),
+            /* translators: %s: eBay order numbers */
+            'noInsert'  => __('%s has no insert to print in this tab.', 'taxebay'),
+            /* translators: 1: parcels printed, 2: parcels ticked */
+            'done'      => __('%1$d of %2$d printed.', 'taxebay'),
+            'none'      => __('Pick an action and at least one parcel.', 'taxebay'),
+        ]);
         wp_localize_script('taxebay-label-link', 'taxebayLabel', [
             'failed' => __('The label could not be read:', 'taxebay'),
             'noLink'  => __('Paste the «print label» link from DHL\'s mail first.', 'taxebay'),
@@ -1286,11 +1310,26 @@ final class Plugin
         $this->guard(ShippingScreen::DHL_REFRESH);
         $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : '';
         $list = isset($_GET['parcels']) ? sanitize_text_field(wp_unslash($_GET['parcels'])) : '';
+        $this->queueRefresh(array_slice(explode(';', $list), 0, ShippingScreen::REFRESH_AT_ONCE), $tab);
+
+        $open = isset($_GET[ShippingScreen::OPEN_HISTORY]) ? sanitize_text_field(wp_unslash($_GET[ShippingScreen::OPEN_HISTORY])) : '';
+        $back = remove_query_arg(ShippingScreen::OPEN_HISTORY, wp_get_referer() ?: ShippingScreen::address());
+        wp_safe_redirect($open === '' ? $back : add_query_arg(ShippingScreen::OPEN_HISTORY, rawurlencode($open), $back));
+        exit;
+    }
+
+    /**
+     * The row's refresh and the bar's go into the one queue WP-Cron works off (D-1435).
+     *
+     * @param list<string> $arguments «order,order:tracking» each
+     */
+    private function queueRefresh(array $arguments, string $tab): void
+    {
         $queue = get_option(self::REFRESH_QUEUE, []);
         $queue = is_array($queue) ? $queue : [];
         $parcels = is_array($queue['parcels'] ?? null) ? $queue['parcels'] : [];
 
-        foreach (array_slice(explode(';', $list), 0, ShippingScreen::REFRESH_AT_ONCE) as $parcel) {
+        foreach ($arguments as $parcel) {
             if (preg_match('/^([0-9A-Za-z-]+(?:,[0-9A-Za-z-]+)*):([0-9A-Za-z]{6,40})$/', $parcel, $parts) === 1) {
                 $parcels[$parts[2]] = ['orders' => explode(',', $parts[1]), 'tab' => $tab];
             }
@@ -1303,10 +1342,82 @@ final class Plugin
         }
 
         $this->notice(true, __('Refresh is queued and runs in the background; the result shows here on the next page view.', 'taxebay'));
+    }
 
-        $open = isset($_GET[ShippingScreen::OPEN_HISTORY]) ? sanitize_text_field(wp_unslash($_GET[ShippingScreen::OPEN_HISTORY])) : '';
-        $back = remove_query_arg(ShippingScreen::OPEN_HISTORY, wp_get_referer() ?: ShippingScreen::address());
-        wp_safe_redirect($open === '' ? $back : add_query_arg(ShippingScreen::OPEN_HISTORY, rawurlencode($open), $back));
+    /**
+     * Matrix no. 4: «Refresh tracking and eBay» for the ticked parcels — each the way its tracking number's link asks; a parcel
+     * without a tracking number, one no longer open and those past REFRESH_AT_ONCE are named, never dropped quietly.
+     */
+    public function handleBulkRefresh(): void
+    {
+        $this->guard(ShippingScreen::STAGE);
+        $selected = isset($_POST['selected']) ? array_map(static fn ($one): string => sanitize_text_field((string) $one), (array) wp_unslash($_POST['selected'])) : [];
+        $back = wp_get_referer() ?: ShippingScreen::address();
+        $query = [];
+        parse_str((string) wp_parse_url($back, PHP_URL_QUERY), $query);
+        $tab = sanitize_key((string) ($query['tab'] ?? Stages::OPEN));
+
+        // Greyed in the bar outside «Packed» and «Shipped» (his rule, 2026-10-27); a post from elsewhere is refused with the reason.
+        $blocked = \Taxmod\WordPress\Admin\Bar::blocked(ShippingScreen::bulkActs($tab)[ShippingScreen::BULK_REFRESH]);
+
+        if ($selected === [] || $blocked !== '') {
+            /* translators: %s: why the refresh cannot run in this tab */
+            $this->notice(false, $blocked === '' ? __('Pick an action and at least one parcel.', 'taxebay') : sprintf(__('Refresh tracking and eBay: %s.', 'taxebay'), $blocked));
+            wp_safe_redirect($back);
+            exit;
+        }
+
+        try {
+            $sales = self::openSales(self::orderIds(implode(',', $selected)));
+        } catch (EbayApiException | SecretDoesNotOpen $failure) {
+            $this->notice(false, $failure->getMessage());
+            wp_safe_redirect($back);
+            exit;
+        }
+
+        $tracking = [];
+
+        foreach ($sales as $sale) {
+            $tracking[$sale->orderId] = trim(explode(',', $sale->tracking)[0]);
+        }
+
+        $arguments = [];
+
+        foreach ($selected as $parcel) {
+            $orders = self::orderIds($parcel);
+            $numbers = array_values(array_filter(array_map(static fn (string $id): string => $tracking[$id] ?? '', $orders)));
+
+            if (array_diff($orders, array_keys($tracking)) !== []) {
+                /* translators: %s: eBay order numbers */
+                $this->notice(false, sprintf(__('%s not refreshed: the order is no longer open.', 'taxebay'), implode(', ', $orders)));
+            } elseif ($numbers === []) {
+                /* translators: %s: eBay order numbers */
+                $this->notice(false, sprintf(__('%s not refreshed: no tracking number yet.', 'taxebay'), implode(', ', $orders)));
+            } elseif (count($arguments) >= ShippingScreen::REFRESH_AT_ONCE) {
+                /* translators: 1: eBay order numbers, 2: how many at once */
+                $this->notice(false, sprintf(__('%1$s not refreshed: at most %2$d parcels at once — tick it again after this run.', 'taxebay'), implode(', ', $orders), ShippingScreen::REFRESH_AT_ONCE));
+            } else {
+                $arguments[] = implode(',', $orders) . ':' . $numbers[0];
+            }
+        }
+
+        if ($arguments !== []) {
+            $this->queueRefresh($arguments, $tab);
+        }
+
+        wp_safe_redirect($back);
+        exit;
+    }
+
+    /**
+     * The two prints of the bar run in the browser (assets/bulk-print.js); a post reaching here means the script did not
+     * run — said so, not ignored.
+     */
+    public function handleBulkPrint(): void
+    {
+        $this->guard(ShippingScreen::STAGE);
+        $this->notice(false, __('Printing runs in the browser and its script did not start: reload the page, or print from the row.', 'taxebay'));
+        wp_safe_redirect(wp_get_referer() ?: ShippingScreen::address());
         exit;
     }
 

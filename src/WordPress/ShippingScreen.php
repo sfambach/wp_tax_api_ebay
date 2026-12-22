@@ -3,6 +3,7 @@
 namespace TaxEbay\WordPress;
 
 use Taxmod\WordPress\Admin\Bar;
+use Taxmod\WordPress\Rights;
 use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\StatusBar;
 use Taxmod\WordPress\Admin\Table;
@@ -60,6 +61,14 @@ final class ShippingScreen
 
     /** Bulk moves post to `admin_post_<this><stage>`; ListPage's bulk bar names the handler in its action field. */
     public const BULK_TO = 'taxebay_to_';
+    /**
+     * Matrix no. 4 (stage 1.1): the row's three acts for every ticked parcel. Label and insert print in the browser, row by row
+     * through the same function as the row's button (assets/bulk-print.js); the refresh queues the ticked parcels as the
+     * tracking number's link does. Without the script the two prints post here and say so.
+     */
+    public const BULK_LABEL = 'taxebay_bulk_label';
+    public const BULK_INSERT = 'taxebay_bulk_insert';
+    public const BULK_REFRESH = 'taxebay_bulk_refresh';
     public const DHL_REFRESH = 'taxebay_dhl_refresh';
     /** DHL answers one call every five seconds; ten keep a click under a minute (wp_tax_api_dhl 0.0.10). */
     public const REFRESH_AT_ONCE = 10;
@@ -130,7 +139,7 @@ final class ShippingScreen
         }
 
         $tabs = [];
-        $bulk = [];
+        $bulk = self::bulkActs($tab);
 
         foreach (Stages::ALL as $stage) {
             $tabs[] = [$stage, self::stageName($stage), count($list->apply($byStage[$stage]))];
@@ -181,6 +190,34 @@ final class ShippingScreen
                 [__('Tracking number', 'taxebay'), '12em'],
             ], $rows) . self::dhlChoices($dhlLabels),
         ]);
+    }
+
+    /**
+     * The row's acts for the ticked rows (matrix no. 4): drawn in every tab, greyed with the reason where the tab or a missing
+     * module does not allow them — the same conditions under which the row draws its button.
+     *
+     * @return array<string, array{0: string, 1: string, disabled?: string}>
+     */
+    public static function bulkActs(string $tab): array
+    {
+        $early = in_array($tab, [Stages::OPEN, Stages::PACKED], true);
+        $printing = wp_script_is(Plugin::LABEL62, 'registered');
+        $why = ! $early ? __('only in «Open» and «Packed»', 'taxebay') : ($printing ? '' : __('needs the Etiketten module', 'taxebay'));
+        $asks = in_array($tab, [Stages::PACKED, Stages::SHIPPED], true) ? '' : __('only in «Packed» and «Shipped»', 'taxebay');
+        // Printing only sees (D-1585); the refresh moves parcels on, so it needs the right to change many.
+        $acts = [
+            self::BULK_LABEL   => [__('Print labels 62 mm …', 'taxebay'), Rights::VIEW, __('Prints the eBay label of every ticked parcel, one after the other.', 'taxebay')],
+            self::BULK_INSERT  => [__('Print inserts …', 'taxebay'), Rights::VIEW, __('Prints the insert of every ticked parcel, one after the other.', 'taxebay')],
+            self::BULK_REFRESH => [__('Refresh tracking and eBay', 'taxebay'), Rights::BULK, __('Asks the carrier anew for every ticked parcel with a tracking number.', 'taxebay')],
+        ];
+
+        foreach ([self::BULK_LABEL => $why, self::BULK_INSERT => $why, self::BULK_REFRESH => $asks] as $act => $reason) {
+            if ($reason !== '') {
+                $acts[$act]['disabled'] = $reason;
+            }
+        }
+
+        return $acts;
     }
 
     /** @return array{0: string, 1: string, 2: string, 3: string} a sortable column for Table::list() */
