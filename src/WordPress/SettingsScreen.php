@@ -114,9 +114,13 @@ final class SettingsScreen
             . (Settings::connection() !== null && ! Settings::canList() ? '<p class="notice notice-warning inline">' . esc_html__('Listing needs new rights: press «Connect again».', 'taxebay') . '</p>' : '')
             . $field('postal_code', __('Item location: postal code', 'taxebay'), $l['postal_code'], __('Only used when eBay has no item location yet.', 'taxebay'))
             . $field('city', __('Item location: city', 'taxebay'), $l['city'])
+            // Stefan 22.12. («was muss ich da denn eintragen?»): a private account leaves them empty — the module makes its own policies.
+            . '<details class="taxebay-policies"><summary>' . esc_html__('Own business policies (business accounts only)', 'taxebay') . '</summary>'
+            . '<p class="description">' . esc_html__('Leave empty: Taxmod makes the shipping policy from the methods chosen at the offer, payment through eBay and a private sale without returns.', 'taxebay') . '</p>'
             . $field('fulfillment', __('Shipping policy (part of its name)', 'taxebay'), $l['fulfillment'], __('Empty: the default policy of your eBay account.', 'taxebay'))
-            . $field('payment', __('Payment policy (part of its name)', 'taxebay'), $l['payment'])
-            . $field('return', __('Return policy (part of its name)', 'taxebay'), $l['return'])
+            . $field('payment', __('Payment policy (part of its name)', 'taxebay'), $l['payment'], __('Empty: the default policy of your eBay account.', 'taxebay'))
+            . $field('return', __('Return policy (part of its name)', 'taxebay'), $l['return'], __('Empty: the default policy of your eBay account.', 'taxebay'))
+            . '</details>'
             . $field('limit', __('New listings per day', 'taxebay'), (string) $l['limit'])
             . $this->combinedShipping();
     }

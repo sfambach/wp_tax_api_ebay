@@ -141,7 +141,8 @@ final class ShippingPolicyMaker
         ];
     }
 
-    private function optIn(string $token): void
+    /** Business policies need the program SELLING_POLICY_MANAGEMENT; a private account is opted in once. */
+    public function optIn(string $token): void
     {
         $answer = $this->expect($this->send($token, 'GET', '/sell/account/v1/program/get_opted_in_programs'), [200], 'Reading the programs');
 
@@ -154,17 +155,66 @@ final class ShippingPolicyMaker
         $this->expect($this->send($token, 'POST', '/sell/account/v1/program/opt_in', ['programType' => self::PROGRAM]), [200, 204], 'Opting in to business policies');
     }
 
-    private function existing(string $token, string $name): ?string
+    private function existing(string $token, string $name, string $kind = 'fulfillment'): ?string
     {
-        $answer = $this->expect($this->send($token, 'GET', '/sell/account/v1/fulfillment_policy?marketplace_id=' . InventoryClient::MARKETPLACE), [200], 'Reading the shipping policies');
+        $answer = $this->expect($this->send($token, 'GET', '/sell/account/v1/' . $kind . '_policy?marketplace_id=' . InventoryClient::MARKETPLACE), [200], 'Reading the ' . $kind . ' policies');
 
-        foreach ((array) ($answer['fulfillmentPolicies'] ?? []) as $policy) {
+        foreach ((array) ($answer[$kind . 'Policies'] ?? []) as $policy) {
             if (mb_strtolower(trim((string) ($policy['name'] ?? ''))) === mb_strtolower(trim($name))) {
-                return (string) ($policy['fulfillmentPolicyId'] ?? '') ?: null;
+                return (string) ($policy[$kind . 'PolicyId'] ?? '') ?: null;
             }
         }
 
         return null;
+    }
+
+    public const PAYMENT_NAME = 'Taxmod: Zahlung über eBay';
+    public const RETURN_NAME = 'Taxmod: Privatverkauf, keine Rücknahme';
+
+    /**
+     * Stefan 22.12.: a private account has no payment or return policy of its own — the module makes one of each, as it makes the
+     * shipping policy: payment through eBay, immediate; a private sale without returns (the offer text says so). Made once, then
+     * found by name.
+     *
+     * @param 'payment'|'return' $kind
+     * @return string the policy's id
+     */
+    public function standing(string $token, string $kind): string
+    {
+        [$name, $body] = $kind === 'payment' ? [self::PAYMENT_NAME, self::paymentBody()] : [self::RETURN_NAME, self::returnBody()];
+        $this->optIn($token);
+        $existing = $this->existing($token, $name, $kind);
+
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $answer = $this->expect($this->send($token, 'POST', '/sell/account/v1/' . $kind . '_policy', $body), [200, 201], 'Creating the ' . $kind . ' policy');
+        $id     = (string) ($answer[$kind . 'PolicyId'] ?? '');
+
+        return $id !== '' ? $id : throw new EbayApiException('Creating the ' . $kind . ' policy: eBay named no id');
+    }
+
+    /** @return array<string, mixed> */
+    public static function paymentBody(): array
+    {
+        return [
+            'name'          => self::PAYMENT_NAME,
+            'marketplaceId' => InventoryClient::MARKETPLACE,
+            'categoryTypes' => [['name' => 'ALL_EXCLUDING_MOTORS_VEHICLES']],
+            'immediatePay'  => true,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function returnBody(): array
+    {
+        return [
+            'name'            => self::RETURN_NAME,
+            'marketplaceId'   => InventoryClient::MARKETPLACE,
+            'categoryTypes'   => [['name' => 'ALL_EXCLUDING_MOTORS_VEHICLES']],
+            'returnsAccepted' => false,
+        ];
     }
 
     /** @param array<string, mixed>|null $body */
