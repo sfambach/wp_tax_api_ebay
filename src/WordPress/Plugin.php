@@ -89,6 +89,10 @@ final class Plugin
     // D-1435 (2), (3): the work that waits on DHL, GLS or eBay runs in WP-Cron, never in a page view.
     private const REFRESH_HOOK = 'taxebay_refresh_tracking';
     private const REFRESH_QUEUE = 'taxebay_refresh_queue';
+
+    /** @var list<string> process options for the modeller's filter taxmod_quiet_options */
+    public const QUIET_OPTIONS = [OptionCallLedger::OPTION, Settings::LISTED_TODAY, Settings::STAGES, Settings::TRACKING, Settings::DISPUTES,
+        Settings::RESENDS, Settings::NOTES, AccountDeletionEndpoint::LOG, AccountDeletionEndpoint::PROBLEM, EbaySource::SALES_STARTED];
     private const LABELS_HOOK = 'taxebay_fetch_labels';
     private const LABEL_FETCHES_PER_RUN = 10;
 
@@ -130,6 +134,10 @@ final class Plugin
         });
         add_action(self::LABELS_HOOK, self::fetchLabels(...));
         add_filter('taxmod_config_tabs', $plugin->registerTab(...));
+        // Load time 22.12.: the call ledger, today's listings, the parcels' stages, tracking, disputes, resends and notes and the
+        // deletion log are process state, never a field of the model; named here, an eBay act keeps the modeller's kept snapshots
+        // (taxmod_quiet_options, wp-taxonomy-modeler#919; an older modeller asks no filter). Keys, connection and listing settings move them.
+        add_filter('taxmod_quiet_options', static fn (mixed $names): array => [...(is_array($names) ? $names : []), ...self::QUIET_OPTIONS]);
         add_filter('taxmod_import_sources', static fn (array $sources): array => [...$sources, new EbaySource()]);
         // ⚠️ *D-1006: the eBay mails are read here, not in Taxmod Mail, which only fetches them (needs modeller 0.1.81).*
         add_filter('taxmail_parsers', static fn (array $parsers): array => ($reader = self::mailReader()) === null ? $parsers : [...$parsers, $reader]);

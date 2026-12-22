@@ -19,7 +19,7 @@ use Taxmod\Core\Import\FetchingSource;
  */
 final class EbaySource implements FetchingSource
 {
-    private const SALES_STARTED = 'taxmod_ebay_sales_started';
+    public const SALES_STARTED = 'taxmod_ebay_sales_started';
 
     public function key(): string
     {
