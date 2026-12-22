@@ -102,16 +102,18 @@ final class InventoryClient
     /** His first inventory location, or one created from the postal code (once). */
     public function location(string $token, string $postalCode, string $city): string
     {
-        $answer = $this->expect($this->send($token, 'GET', '/sell/inventory/v1/location?limit=20'), [200], 'Reading the item locations');
+        $key = $this->existingLocation($token);
 
-        foreach ((array) ($answer['locations'] ?? []) as $location) {
-            $key = (string) ($location['merchantLocationKey'] ?? '');
-
-            if ($key !== '' && strtoupper((string) ($location['merchantLocationStatus'] ?? 'ENABLED')) === 'ENABLED') {
-                return $key;
-            }
+        if ($key !== null) {
+            return $key;
         }
 
+        return $this->createLocation($token, $postalCode, $city);
+    }
+
+    /** Makes the module's item location from the postal code in the eBay settings. */
+    public function createLocation(string $token, string $postalCode, string $city): string
+    {
         if (trim($postalCode) === '') {
             throw new EbayApiException('No item location at eBay yet: enter the postal code in the eBay settings.');
         }
@@ -126,6 +128,22 @@ final class InventoryClient
         return self::LOCATION;
     }
 
+    /** The first enabled item location at eBay; null when there is none yet. */
+    public function existingLocation(string $token): ?string
+    {
+        $answer = $this->expect($this->send($token, 'GET', '/sell/inventory/v1/location?limit=20'), [200], 'Reading the item locations');
+
+        foreach ((array) ($answer['locations'] ?? []) as $location) {
+            $key = (string) ($location['merchantLocationKey'] ?? '');
+
+            if ($key !== '' && strtoupper((string) ($location['merchantLocationStatus'] ?? 'ENABLED')) === 'ENABLED') {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
     /**
      * His business policies: by name where a part of the name is given, else the default one, else the first.
      *
@@ -134,14 +152,39 @@ final class InventoryClient
      */
     public function policies(string $token, array $names = []): array
     {
+        $found = $this->findPolicies($token, $names);
+
+        foreach (self::POLICY_LISTS as $kind => $list) {
+            $found[$kind] ?? throw new EbayApiException(sprintf('No %s policy in the eBay account: create one under «Geschäftsrichtlinien».', $kind));
+        }
+
+        /** @var array{fulfillment: string, payment: string, return: string, domestic?: int} $found */
+        return $found;
+    }
+
+    private const POLICY_LISTS = ['fulfillment' => 'fulfillmentPolicies', 'payment' => 'paymentPolicies', 'return' => 'returnPolicies'];
+
+    /**
+     * Stefan 22.12.: the policies of these kinds without refusing a missing one — null where the account has none, so every gap
+     * of a listing can be named at once.
+     *
+     * @param array{fulfillment?: string, payment?: string, return?: string} $names
+     * @param list<string>                                                   $kinds of fulfillment, payment, return
+     * @return array{fulfillment?: ?string, payment?: ?string, return?: ?string, domestic?: int}
+     */
+    public function findPolicies(string $token, array $names = [], array $kinds = ['fulfillment', 'payment', 'return']): array
+    {
         $out = [];
 
-        foreach (['fulfillment' => 'fulfillmentPolicies', 'payment' => 'paymentPolicies', 'return' => 'returnPolicies'] as $kind => $list) {
+        foreach (self::POLICY_LISTS as $kind => $list) {
+            if (! in_array($kind, $kinds, true)) {
+                continue;
+            }
+
             $answer   = $this->expect($this->send($token, 'GET', '/sell/account/v1/' . $kind . '_policy?marketplace_id=' . self::MARKETPLACE), [200], 'Reading the ' . $kind . ' policies');
             $all      = (array) ($answer[$list] ?? []);
 
-            $out[$kind] = self::choose($all, $kind . 'PolicyId', (string) ($names[$kind] ?? ''))
-                ?? throw new EbayApiException(sprintf('No %s policy in the eBay account: create one under «Geschäftsrichtlinien».', $kind));
+            $out[$kind] = self::choose($all, $kind . 'PolicyId', (string) ($names[$kind] ?? ''));
 
             if ($kind === 'fulfillment') {
                 foreach ($all as $policy) {

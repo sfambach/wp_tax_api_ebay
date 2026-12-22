@@ -5,6 +5,7 @@ namespace TaxEbay\WordPress;
 use TaxEbay\Core\Api\EbayApiException;
 use TaxEbay\Core\Listing\InventoryClient;
 use TaxEbay\Core\Listing\Listing;
+use TaxEbay\Core\Listing\ListingGaps;
 use TaxEbay\Core\Listing\ListingText;
 use TaxEbay\Core\Listing\ShippingPolicyMaker;
 
@@ -132,25 +133,49 @@ final class Listings
         $token    = Plugin::listingToken();
         $client   = self::client();
         $settings = Settings::listing();
+        $maker    = new ShippingPolicyMaker((Settings::appKeys() ?? throw new EbayApiException(__('The app keys are missing.', 'taxebay')))->environment, ApiTransport::budgeted());
         $category = trim((string) ($args['category'] ?? ''));
         $category = $category !== '' ? $category : $client->suggestCategory($token, $listing->title);
 
-        if ($category === '') {
-            throw new EbayApiException(__('eBay suggested no category for this title: enter the category number at the offer.', 'taxebay'));
+        // Stefan 22.12.: everything eBay still lacks is read first and named at once; nothing is written at eBay before.
+        // A private account reads no business policies before its opt-in.
+        $maker->optIn($token);
+        $location = $client->existingLocation($token);
+        $policies = $client->findPolicies($token, ['fulfillment' => $settings['fulfillment'], 'payment' => $settings['payment'], 'return' => $settings['return']],
+            $shipping !== [] ? ['payment', 'return'] : ['fulfillment', 'payment', 'return']);
+        $gaps     = ListingGaps::of($location !== null, $settings['postal_code'], $shipping !== [] || ($policies['fulfillment'] ?? null) !== null, $category !== '');
+
+        if ($gaps !== []) {
+            throw new EbayApiException(self::gapsText($gaps));
         }
 
-        $location = $client->location($token, $settings['postal_code'], $settings['city']);
-        $policies = $client->policies($token, ['fulfillment' => $settings['fulfillment'], 'payment' => $settings['payment'], 'return' => $settings['return']]);
+        $location ??= $client->createLocation($token, $settings['postal_code'], $settings['city']);
+        // A private account has none of its own: the module makes «payment through eBay» and «private sale, no returns».
+        $policies['payment'] ??= $maker->standing($token, 'payment');
+        $policies['return']  ??= $maker->standing($token, 'return');
 
         if ($shipping !== []) {
             // Stefan 07.12.: the methods chosen at the offer, as one policy of just these; their prices stand in it, no override.
-            $made     = (new ShippingPolicyMaker((Settings::appKeys() ?? throw new EbayApiException(__('The app keys are missing.', 'taxebay')))->environment, ApiTransport::budgeted()))
-                ->apply($token, ShippingPolicyMaker::nameFor(array_column($shipping, 'name')), $shipping);
+            $made     = $maker->apply($token, ShippingPolicyMaker::nameFor(array_column($shipping, 'name')), $shipping);
             $policies = ['fulfillment' => $made['id'], 'domestic' => 0] + $policies;
             $listing  = $listing->withoutPostage();
         }
 
+        /** @var array{fulfillment: string, payment: string, return: string, domestic?: int} $policies */
         return ['offer_id' => $client->prepare($token, $listing, $location, $category, $policies), 'category' => $category];
+    }
+
+    /** @param list<string> $gaps of {@see ListingGaps} */
+    private static function gapsText(array $gaps): string
+    {
+        $texts = [
+            ListingGaps::POSTAL_CODE => __('enter postal code and city of the item location under Einstellungen › eBay › «Listing offers»', 'taxebay'),
+            ListingGaps::SHIPPING    => __('choose at least one shipping method at the offer (field «Versandarten»)', 'taxebay'),
+            ListingGaps::CATEGORY    => __('eBay suggested no category for this title: enter the category number at the offer', 'taxebay'),
+        ];
+
+        /* translators: %s: what is still missing, separated by semicolons */
+        return sprintf(__('eBay: before listing, please %s.', 'taxebay'), implode('; ', array_map(static fn (string $gap): string => $texts[$gap] ?? $gap, $gaps)));
     }
 
     /**
