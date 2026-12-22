@@ -138,17 +138,19 @@ final class Listings
         $category = $category !== '' ? $category : $client->suggestCategory($token, $listing->title);
 
         // Stefan 22.12.: everything eBay still lacks is read first and named at once; nothing is written at eBay before.
-        // A private account reads no business policies before its opt-in.
-        $maker->optIn($token);
+        // A private account reads no business policies before its opt-in: then it has none, and the opt-in follows the gaps.
+        $kinds    = $shipping !== [] ? ['payment', 'return'] : ['fulfillment', 'payment', 'return'];
         $location = $client->existingLocation($token);
-        $policies = $client->findPolicies($token, ['fulfillment' => $settings['fulfillment'], 'payment' => $settings['payment'], 'return' => $settings['return']],
-            $shipping !== [] ? ['payment', 'return'] : ['fulfillment', 'payment', 'return']);
+        $policies = $maker->isOptedIn($token)
+            ? $client->findPolicies($token, ['fulfillment' => $settings['fulfillment'], 'payment' => $settings['payment'], 'return' => $settings['return']], $kinds)
+            : array_fill_keys($kinds, null);
         $gaps     = ListingGaps::of($location !== null, $settings['postal_code'], $shipping !== [] || ($policies['fulfillment'] ?? null) !== null, $category !== '');
 
         if ($gaps !== []) {
             throw new EbayApiException(self::gapsText($gaps));
         }
 
+        $maker->optIn($token);
         $location ??= $client->createLocation($token, $settings['postal_code'], $settings['city']);
         // A private account has none of its own: the module makes «payment through eBay» and «private sale, no returns».
         $policies['payment'] ??= $maker->standing($token, 'payment');
@@ -245,6 +247,10 @@ final class Listings
     {
         try {
             return $work();
+        } catch (\TaxEbay\Core\Listing\OptInPending $e) {
+            error_log('Taxmod eBay listing: ' . $e->getMessage());
+
+            return new \WP_Error('taxebay_listing', __('eBay: the account was just switched to business policies; eBay needs a while for that. Please try again later.', 'taxebay'));
         } catch (EbayApiException $e) {
             return new \WP_Error('taxebay_listing', $e->getMessage());
         } catch (\Throwable $e) {

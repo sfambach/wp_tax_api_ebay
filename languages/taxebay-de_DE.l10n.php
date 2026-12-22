@@ -213,6 +213,7 @@ return [
         'choose at least one shipping method at the offer (field «Versandarten»)' => 'am Angebot mindestens eine Versandart wählen (Feld «Versandarten»)',
         'eBay suggested no category for this title: enter the category number at the offer' => 'eBay schlägt für diesen Titel keine Kategorie vor: Kategorienummer am Angebot eintragen',
         'eBay: before listing, please %s.' => 'eBay: Vor dem Einstellen bitte noch %s.',
+        'eBay: the account was just switched to business policies; eBay needs a while for that. Please try again later.' => 'eBay: Das Konto wurde eben für Geschäftsrichtlinien freigeschaltet, eBay braucht dafür etwas Zeit. Bitte später erneut einstellen.',
         'New listings per day' => 'Neue Angebote pro Tag',
         'eBay: the app keys are missing.' => 'eBay: die App-Schlüssel fehlen.',
         'eBay: not connected yet.' => 'eBay: noch nicht verbunden.',

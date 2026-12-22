@@ -141,18 +141,40 @@ final class ShippingPolicyMaker
         ];
     }
 
-    /** Business policies need the program SELLING_POLICY_MANAGEMENT; a private account is opted in once. */
-    public function optIn(string $token): void
+    /** Whether the account is in the program, read once per maker (Prüftor 22.12.: the call budget). */
+    private ?bool $optedIn = null;
+
+    /** Opted in during this run: eBay may refuse the policy API for a while after it. */
+    private bool $freshOptIn = false;
+
+    /** Whether the account takes part in business policies (SELLING_POLICY_MANAGEMENT); a read only. */
+    public function isOptedIn(string $token): bool
     {
+        if ($this->optedIn !== null) {
+            return $this->optedIn;
+        }
+
         $answer = $this->expect($this->send($token, 'GET', '/sell/account/v1/program/get_opted_in_programs'), [200], 'Reading the programs');
 
         foreach ((array) ($answer['programs'] ?? []) as $program) {
             if (($program['programType'] ?? '') === self::PROGRAM) {
-                return;
+                return $this->optedIn = true;
             }
         }
 
+        return $this->optedIn = false;
+    }
+
+    /** Business policies need the program SELLING_POLICY_MANAGEMENT; a private account is opted in once. */
+    public function optIn(string $token): void
+    {
+        if ($this->isOptedIn($token)) {
+            return;
+        }
+
         $this->expect($this->send($token, 'POST', '/sell/account/v1/program/opt_in', ['programType' => self::PROGRAM]), [200, 204], 'Opting in to business policies');
+        $this->optedIn    = true;
+        $this->freshOptIn = true;
     }
 
     private function existing(string $token, string $name, string $kind = 'fulfillment'): ?string
@@ -240,6 +262,10 @@ final class ShippingPolicyMaker
      */
     private function expect(HttpResponse $response, array $ok, string $what): array
     {
+        if (! in_array($response->status, $ok, true) && $this->freshOptIn) {
+            throw new OptInPending($what . ': HTTP ' . $response->status . ' right after the opt-in to business policies.');
+        }
+
         if (! in_array($response->status, $ok, true)) {
             if ($response->status === 403 || $response->status === 401) {
                 throw new EbayApiException($what . ': eBay refused (HTTP ' . $response->status . '). Press «Connect again» in the eBay settings.');
