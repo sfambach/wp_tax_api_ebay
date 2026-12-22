@@ -60,4 +60,35 @@ final class ListingGapsTest extends TestCase
         self::assertSame('P7', (new ShippingPolicyMaker(Environment::Production, $found))->standing('tok', 'payment'));
         self::assertCount(2, $found->sent, 'found by name, nothing made');
     }
+
+    /** Prüftor 22.12.: the programs are read once per listing, however many policies follow. */
+    public function testProgramsAreReadOnce(): void
+    {
+        $http  = new ScriptedTransport([
+            new HttpResponse(200, '{"programs":[{"programType":"SELLING_POLICY_MANAGEMENT"}]}'),
+            new HttpResponse(200, '{"paymentPolicies":[{"paymentPolicyId":"P7","name":"' . ShippingPolicyMaker::PAYMENT_NAME . '"}]}'),
+            new HttpResponse(200, '{"returnPolicies":[{"returnPolicyId":"R7","name":"' . ShippingPolicyMaker::RETURN_NAME . '"}]}'),
+        ]);
+        $maker = new ShippingPolicyMaker(Environment::Production, $http);
+
+        self::assertTrue($maker->isOptedIn('tok'));
+        $maker->optIn('tok');
+        self::assertSame(['P7', 'R7'], [$maker->standing('tok', 'payment'), $maker->standing('tok', 'return')]);
+        self::assertCount(3, $http->sent);
+    }
+
+    /** Prüftor 22.12.: right after a fresh opt-in a refused policy call is «try again later», not eBay's raw answer. */
+    public function testRefusalRightAfterTheOptInIsPending(): void
+    {
+        $http  = new ScriptedTransport([
+            new HttpResponse(200, '{"programs":[]}'),
+            new HttpResponse(200, ''),
+            new HttpResponse(400, '{"errors":[{"message":"User is not eligible for Business Policy."}]}'),
+        ]);
+        $maker = new ShippingPolicyMaker(Environment::Production, $http);
+
+        self::assertFalse($maker->isOptedIn('tok'));
+        $this->expectException(\TaxEbay\Core\Listing\OptInPending::class);
+        $maker->standing('tok', 'payment');
+    }
 }

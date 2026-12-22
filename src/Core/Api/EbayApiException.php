@@ -9,7 +9,7 @@ use RuntimeException;
 /**
  * eBay refused or could not be reached; the message is fit to show him.
  */
-final class EbayApiException extends RuntimeException
+class EbayApiException extends RuntimeException
 {
     public static function fromResponse(string $what, HttpResponse $response): self
     {
