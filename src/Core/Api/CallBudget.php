@@ -27,6 +27,7 @@ final class CallBudget implements HttpTransport
         'account'     => 500,    // Sell Account API (business policies): 25,000
         'taxonomy'    => 500,    // Taxonomy API (category suggestions): 5,000
         'browse'      => 500,    // Browse API (status of a listing for public pages): 5,000
+        'metadata'    => 500,    // Sell Metadata API (shipping services, N13 instead of GeteBayDetails): kept low, read once per form
     ];
 
     public function __construct(
@@ -73,6 +74,7 @@ final class CallBudget implements HttpTransport
             str_contains($path, '/sell/account/')       => 'account',
             str_contains($path, '/commerce/taxonomy/')  => 'taxonomy',
             str_contains($path, '/buy/browse/')         => 'browse',
+            str_contains($path, '/sell/metadata/')      => 'metadata',
             default => throw new EbayApiException('No call budget for ' . $path),
         };
     }

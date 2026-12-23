@@ -84,6 +84,7 @@ final class CallBudgetTest extends TestCase
             'https://api.ebay.com/sell/account/v1/payment_policy'          => 'account',
             'https://api.ebay.com/commerce/taxonomy/v1/category_tree/77'   => 'taxonomy',
             'https://api.ebay.com/buy/browse/v1/item/get_item_by_legacy_id?legacy_item_id=123456789012' => 'browse',
+            'https://api.ebay.com/sell/metadata/v1/shipping/marketplace/EBAY_DE/get_shipping_services' => 'metadata',
         ] as $url => $family) {
             self::assertSame($family, CallBudget::family($url));
         }
