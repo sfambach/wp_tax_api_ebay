@@ -148,6 +148,7 @@ final class Plugin
         add_filter('taxmod_logistics_process_bar', self::processBar(...), 10, 2);
         // INF-074, D-977: the sales module lists offers through these filters; the process stays there (D-1632).
         Listings::boot();
+        OrderFees::boot();
         // Public pages hide links to listings that ended (WP Usefull Blocks «UB eBay offers»).
         ItemStatus::boot();
 

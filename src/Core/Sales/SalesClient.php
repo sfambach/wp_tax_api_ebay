@@ -17,6 +17,7 @@ final class SalesClient
 {
     private const PAGE_SIZE = 200;
     private const MAX_PAGES = 10;
+    private const IDS_PER_CALL = 50;
 
     public function __construct(
         private readonly Environment $environment,
@@ -46,6 +47,29 @@ final class SalesClient
             }
 
             $url = (string) ($page['next'] ?? '');
+        }
+
+        return $orders;
+    }
+
+    /**
+     * N22a: these orders by their ids, 50 to a call (eBay's limit) — also orders older than the 90 days of the date filter, up
+     * to two years back. Read only.
+     *
+     * @param list<string> $orderIds
+     * @return list<array<string, mixed>> eBay order objects
+     */
+    public function ordersByIds(string $accessToken, array $orderIds): array
+    {
+        $orders = [];
+
+        foreach (array_chunk(array_values(array_unique($orderIds)), self::IDS_PER_CALL) as $chunk) {
+            $url  = $this->environment->apiHost() . '/sell/fulfillment/v1/order?' . http_build_query(['orderIds' => implode(',', $chunk)], '', '&', PHP_QUERY_RFC3986);
+            $page = $this->get($accessToken, $url, 'Reading fees of sales');
+
+            foreach ((array) ($page['orders'] ?? []) as $order) {
+                $orders[] = $order;
+            }
         }
 
         return $orders;

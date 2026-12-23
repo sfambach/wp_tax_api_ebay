@@ -7,6 +7,7 @@ return [
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
         'All' => 'Alle',
+        'eBay: reading fees is for administrators.' => 'eBay: Gebühren lesen dürfen nur Administratoren.',
         'pcs' => 'Stück',
         '%d parcel'                                                                      => '%d Paket' . "\0" . '%d Pakete',
         '%s goes out again: back in «Open».'                                             => '%s geht erneut raus: zurück in «Offen».',
