@@ -31,8 +31,8 @@ final class SettingsScreen
         }
 
         return '<div class="taxmod-guide-beside"><div class="taxmod-guide-main">'
-            . $html . '</div><aside class="postbox taxmod-guide"><h2>'
-            . esc_html__('How to connect', 'taxebay') . '</h2>' . $this->guide() . '</aside></div>';
+            . $html . '</div><aside class="postbox taxmod-guide">'
+            . \Taxmod\WordPress\Admin\Screen::title(__('How to connect', 'taxebay')) . $this->guide() . '</aside></div>';
     }
 
     /**

@@ -47,7 +47,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.118';
+    public const VERSION    = '0.0.119';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
@@ -56,7 +56,8 @@ final class Plugin
      * D-1409, D-1415: the shared parser frame, HTTP block, ListPage::acting, ListPage::date/money/button (0.2.174, D-1500); the rights table
      * (0.2.237, D-1585); every button through ListPage::button/iconButton (0.2.305, D-1661).
      */
-    public const MIN_MODELLER = '0.2.382';
+    // Screen::title since 0.2.438 (wp-taxonomy-modeler#892).
+    public const MIN_MODELLER = '0.2.438';
 
     /** The eBay connection is set up in the configuration (D-1585); the shipping page and its acts are shipping. */
     public const CAPABILITY = \Taxmod\WordPress\Rights::CONFIGURE;

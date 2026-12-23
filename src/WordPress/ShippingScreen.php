@@ -10,6 +10,7 @@ use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
+use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxEbay\Core\Shipping\InsertGuides;
 use TaxEbay\Core\Shipping\Notes;
@@ -397,8 +398,8 @@ final class ShippingScreen
 
         $tools .= $this->resendTools($parcel, $ids, $orders, $key, $stage);
 
-        $links = '<a href="' . esc_url(self::ebayOrderUrl($first->orderId)) . '" target="_blank" rel="noopener">' . esc_html__('Open at eBay', 'taxebay') . '</a>'
-            . ($stage === Stages::RECEIVED ? ' · <a href="' . esc_url('https://www.ebay.de/fdbk/leave_feedback') . '" target="_blank" rel="noopener">' . esc_html__('Leave feedback', 'taxebay') . '</a>' : '');
+        $links = Link::to(self::ebayOrderUrl($first->orderId), __('Open at eBay', 'taxebay'))
+            . ($stage === Stages::RECEIVED ? ' · ' . Link::to('https://www.ebay.de/fdbk/leave_feedback', __('Leave feedback', 'taxebay')) : '');
 
         return '<div class="taxmod-parcel-columns">'
             . '<address class="taxmod-parcel-address">' . implode('<br>', array_map('esc_html', $first->address)) . '</address>'
@@ -577,7 +578,7 @@ final class ShippingScreen
     /** The order number opens the sale at eBay in a new tab (his wish, 2026-10-28). */
     private static function orderLink(string $orderId): string
     {
-        return '<a href="' . esc_url(self::ebayOrderUrl($orderId)) . '" target="_blank" rel="noopener" title="' . esc_attr__('Open at eBay', 'taxebay') . '">' . esc_html($orderId) . '</a>';
+        return Link::to(self::ebayOrderUrl($orderId), $orderId, '', __('Open at eBay', 'taxebay'));
     }
 
     private static function ebayOrderUrl(string $orderId): string
