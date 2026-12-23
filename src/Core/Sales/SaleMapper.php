@@ -59,6 +59,18 @@ final class SaleMapper
     }
 
     /**
+     * N22a: what eBay charged for this order (totalMarketplaceFee), null when the order does not say.
+     *
+     * @param array<string, mixed> $order
+     */
+    public static function fee(array $order): ?float
+    {
+        $fee = self::amount($order['totalMarketplaceFee'] ?? null);
+
+        return $fee === null ? null : (float) $fee;
+    }
+
+    /**
      * True when eBay says the order was cancelled — such a sale is not proposed.
      *
      * @param array<string, mixed> $order
