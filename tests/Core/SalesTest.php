@@ -100,4 +100,20 @@ final class SalesTest extends TestCase
 
         self::assertSame('taxmod-42', (new SaleMapper())->map($order)->lines[0]->articleNumber);
     }
+
+    public function testReadsFeesByOrderIdsFiftyToACall(): void
+    {
+        $ids  = array_map(static fn (int $i): string => sprintf('12-34567-%05d', $i), range(1, 51));
+        $http = new ScriptedTransport([
+            new HttpResponse(200, '{"orders":[{"orderId":"12-34567-00001","totalMarketplaceFee":{"value":"1.23","currency":"EUR"}}]}'),
+            new HttpResponse(200, '{"orders":[{"orderId":"12-34567-00051"}]}'),
+        ]);
+
+        $orders = (new SalesClient(Environment::Production, $http))->ordersByIds('token', $ids);
+
+        self::assertCount(2, $http->sent);
+        self::assertStringContainsString('orderIds=12-34567-00001%2C', $http->sent[0]->url);
+        self::assertSame(1.23, SaleMapper::fee($orders[0]));
+        self::assertNull(SaleMapper::fee($orders[1]));
+    }
 }

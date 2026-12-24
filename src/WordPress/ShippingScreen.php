@@ -86,6 +86,9 @@ final class ShippingScreen
         return Screen::list(__('eBay shipping', 'taxebay'), $list === null ? [] : [['kinds' => __('eBay shipping', 'taxebay')] + $list], $top, Plugin::VERSION, 'eBay');
     }
 
+    /** RW2 (2.0): the tab «Alle», every parcel whatever its stage. */
+    public const ALL_TAB = 'all';
+
     /**
      * The shipping list in the modeller's shared list page (D-989): tabs by stage (D-985), search and filters, rows with
      * their buttons on the right and the details below.
@@ -107,7 +110,8 @@ final class ShippingScreen
         $this->stockLots = $stockLots;
         $this->notes = $notes;
 
-        $tab = in_array($tab, Stages::ALL, true) ? $tab : Stages::OPEN;
+        // RW2 (2.0): «Alle» beside the stages — every parcel once, each row with its own stage's acts.
+        $tab = in_array($tab, Stages::ALL, true) || $tab === self::ALL_TAB ? $tab : Stages::OPEN;
         $html = '';
 
         foreach ($notices as $notice) {
@@ -125,9 +129,12 @@ final class ShippingScreen
         }
 
         $byStage = array_fill_keys(Stages::ALL, []);
+        $stageOf = [];
 
         foreach (Parcels::of($open) as $parcel) {
-            $byStage[Stages::of($parcel, $stages, $now)][] = $parcel;
+            $stage                          = Stages::of($parcel, $stages, $now);
+            $byStage[$stage][]              = $parcel;
+            $stageOf[$parcel[0]->orderId]   = $stage;
         }
 
         $tabs = [];
@@ -142,7 +149,9 @@ final class ShippingScreen
             }
         }
 
-        $shown = $list->apply($byStage[$tab]);
+        $everything = array_merge([], ...array_values($byStage));
+        $tabs[]     = [self::ALL_TAB, __('All', 'taxebay'), count($list->apply($everything))];
+        $shown      = $list->apply($tab === self::ALL_TAB ? $everything : $byStage[$tab]);
         $this->guides = in_array($tab, [Stages::OPEN, Stages::PACKED], true)
             ? self::guidesOf(array_merge([], ...array_map(static fn (array $parcel): array => array_map(static fn (OpenShipment $sale): string => $sale->orderId, $parcel), $shown)))
             : [];
@@ -163,7 +172,7 @@ final class ShippingScreen
         $rows = '';
 
         foreach ($shown as $parcel) {
-            $rows .= $this->row($parcel, $seller, $tab, $stages, $now, $carrier[$parcel[0]->orderId] ?? null, $labelLinks[$parcel[0]->orderId] ?? '', array_merge(...array_map(static fn (OpenShipment $sale): array => $disputes[$sale->orderId] ?? [], $parcel)));
+            $rows .= $this->row($parcel, $seller, $tab === self::ALL_TAB ? ($stageOf[$parcel[0]->orderId] ?? Stages::OPEN) : $tab, $stages, $now, $carrier[$parcel[0]->orderId] ?? null, $labelLinks[$parcel[0]->orderId] ?? '', array_merge(...array_map(static fn (OpenShipment $sale): array => $disputes[$sale->orderId] ?? [], $parcel)));
         }
 
         if ($rows === '') {

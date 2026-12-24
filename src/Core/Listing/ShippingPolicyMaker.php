@@ -11,7 +11,7 @@ use Taxmod\Core\Http\HttpTransport;
 
 /**
  * Stefan 07.12.: a private account sees no business policies at eBay, so the module makes the shipping policy itself — the
- * services eBay offers on ebay.de (Trading GeteBayDetails), the opt-in to business policies and the policy with up to two
+ * services eBay offers on ebay.de (Metadata getShippingServices, N13; GeteBayDetails only as the way back until 30.06.2027), the opt-in to business policies and the policy with up to two
  * domestic services in his order (1. Großbrief 1,80 €, 2. with tracking 2,90 €). A policy of the same name is updated, never
  * a second one made. Needs the scope sell.account.
  */
@@ -34,6 +34,14 @@ final class ShippingPolicyMaker
      */
     public function services(string $token): array
     {
+        // N13 (Plan 2.0): GeteBayDetails is decommissioned on 30.06.2027; the Metadata API answers the same five fields. Until
+        // eBay is seen to answer it for this token, the old call stays as the way back — never an empty choice.
+        $metadata = $this->send($token, 'GET', '/sell/metadata/v1/shipping/marketplace/' . InventoryClient::MARKETPLACE . '/get_shipping_services');
+
+        if ($metadata->status === 200 && ($fromMetadata = self::servicesOfMetadata($metadata)) !== []) {
+            return $fromMetadata;
+        }
+
         $response = $this->http->send(new HttpRequest('POST', $this->environment->apiHost() . '/ws/api.dll', [
             'Content-Type'                   => 'text/xml',
             'X-EBAY-API-CALL-NAME'           => 'GeteBayDetails',
@@ -65,6 +73,35 @@ final class ShippingPolicyMaker
 
             $code = (string) $service->ShippingService;
             $out[$code] = ['name' => trim((string) $service->Description) ?: $code, 'carrier' => trim((string) $service->ShippingCarrier)];
+        }
+
+        uasort($out, static fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+
+        return $out;
+    }
+
+    /**
+     * N13: the answer of Metadata `getShippingServices` — `shippingServices[]` with the fields GeteBayDetails had (eBay's
+     * migration guide: ShippingService, Description, ValidForSellingFlow, InternationalService, ShippingCarrier); the codes are
+     * the same, so policies already written stay valid.
+     *
+     * @return array<string, array{name: string, carrier: string}>
+     */
+    public static function servicesOfMetadata(HttpResponse $response): array
+    {
+        $data = json_decode($response->body, true);
+        $out  = [];
+
+        foreach (is_array($data) && is_array($data['shippingServices'] ?? null) ? $data['shippingServices'] : [] as $service) {
+            if (! is_array($service) || ($service['validForSellingFlow'] ?? false) !== true || ($service['internationalService'] ?? false) === true) {
+                continue;
+            }
+
+            $code = trim((string) ($service['shippingService'] ?? ''));
+
+            if ($code !== '') {
+                $out[$code] = ['name' => trim((string) ($service['description'] ?? '')) ?: $code, 'carrier' => trim((string) ($service['shippingCarrier'] ?? ''))];
+            }
         }
 
         uasort($out, static fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));

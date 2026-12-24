@@ -31,6 +31,35 @@ final class ShippingPolicyMakerTest extends TestCase
         ], ShippingPolicyMaker::servicesOf(new HttpResponse(200, $xml)));
     }
 
+    public function testMetadataServicesAreTheDomesticOnesValidForSelling(): void
+    {
+        $json = '{"shippingServices":[{"shippingService":"DE_DHLPaket","description":"DHL Paket","shippingCarrier":"DHL","validForSellingFlow":true},'
+            . '{"shippingService":"DE_DeutschePostBrief","description":"Deutsche Post Brief","validForSellingFlow":true},'
+            . '{"shippingService":"DE_Old","description":"Alt","validForSellingFlow":false},'
+            . '{"shippingService":"DE_Intl","description":"Welt","internationalService":true,"validForSellingFlow":true}]}';
+
+        self::assertSame([
+            'DE_DeutschePostBrief' => ['name' => 'Deutsche Post Brief', 'carrier' => ''],
+            'DE_DHLPaket'          => ['name' => 'DHL Paket', 'carrier' => 'DHL'],
+        ], ShippingPolicyMaker::servicesOfMetadata(new HttpResponse(200, $json)));
+    }
+
+    public function testServicesAskTheMetadataApiFirstAndFallBack(): void
+    {
+        $xml  = '<?xml version="1.0"?><GeteBayDetailsResponse xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Success</Ack>'
+            . '<ShippingServiceDetails><ShippingService>DE_DHLPaket</ShippingService><Description>DHL Paket</Description><ValidForSellingFlow>true</ValidForSellingFlow></ShippingServiceDetails></GeteBayDetailsResponse>';
+        $http = new ScriptedTransport([new HttpResponse(200, '{"shippingServices":[{"shippingService":"DE_DHLPaket","description":"DHL Paket","validForSellingFlow":true}]}')]);
+
+        self::assertSame(['DE_DHLPaket'], array_keys((new ShippingPolicyMaker(Environment::Production, $http))->services('tok')));
+        self::assertStringEndsWith('/sell/metadata/v1/shipping/marketplace/EBAY_DE/get_shipping_services', $http->sent[0]->url);
+        self::assertCount(1, $http->sent);
+
+        $http = new ScriptedTransport([new HttpResponse(403, '{}'), new HttpResponse(200, $xml)]);
+
+        self::assertSame(['DE_DHLPaket'], array_keys((new ShippingPolicyMaker(Environment::Production, $http))->services('tok')));
+        self::assertCount(2, $http->sent);
+    }
+
     public function testOptsInThenCreatesThePolicyInHisOrder(): void
     {
         $http = new ScriptedTransport([

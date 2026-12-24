@@ -47,7 +47,7 @@ final class Plugin
     private const BOOK_LOSS = 'taxmod_stock_book_loss';
     private const CANCEL_LOSS = 'taxmod_stock_cancel_loss';
 
-    public const VERSION    = '0.0.119';
+    public const VERSION    = '0.0.120';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
@@ -148,6 +148,7 @@ final class Plugin
         add_filter('taxmod_logistics_process_bar', self::processBar(...), 10, 2);
         // INF-074, D-977: the sales module lists offers through these filters; the process stays there (D-1632).
         Listings::boot();
+        OrderFees::boot();
         // Public pages hide links to listings that ended (WP Usefull Blocks «UB eBay offers»).
         ItemStatus::boot();
 
