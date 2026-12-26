@@ -183,6 +183,29 @@
 		return target.href;
 	}
 
+	// Matrix no. 4: the row's button and the bar's «Print inserts …» print through this one function. fallback: the page in a new
+	// window where the print service cannot (the row); the bar passes none — after the first await a browser blocks new windows,
+	// so the label module prints the picture in the browser instead, and a failure comes back to say per row.
+	function printInsert(page, fallback) {
+		return fetch(page + '&as=picture', { credentials: 'same-origin' }).then(function (response) {
+			if (!response.ok) {
+				throw new Error(response.statusText);
+			}
+
+			return response.json();
+		}).then(picture).then(function (canvas) {
+			return taxmodLabel62.runPicture(canvas, '', { title: canvas.jobName, fallback: fallback || function () { return false; } });
+		});
+	}
+
+	window.taxebayPrintInsert = function (page) {
+		if (!window.taxmodLabel62 || typeof taxmodLabel62.runPicture !== 'function') {
+			return Promise.reject(new Error('taxmodLabel62'));
+		}
+
+		return printInsert(page, null);
+	};
+
 	function start(target, event) {
 		if (!window.taxmodLabel62 || typeof taxmodLabel62.runPicture !== 'function') {
 			return;
@@ -191,16 +214,8 @@
 		event.preventDefault();
 		var page = address(target);
 
-		fetch(page + '&as=picture', { credentials: 'same-origin' }).then(function (response) {
-			if (!response.ok) {
-				throw new Error(response.statusText);
-			}
-
-			return response.json();
-		}).then(picture).then(function (canvas) {
-			// Without a workplace printer the old page prints, in the size it was made for.
-			return taxmodLabel62.runPicture(canvas, '', { title: canvas.jobName, fallback: function () { return window.open(page, '_blank') !== null; } });
-		}).catch(function () {
+		// Without a workplace printer the old page prints, in the size it was made for.
+		printInsert(page, function () { return window.open(page, '_blank') !== null; }).catch(function () {
 			window.open(page, '_blank');
 		});
 	}
