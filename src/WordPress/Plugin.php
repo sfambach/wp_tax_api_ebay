@@ -87,13 +87,24 @@ final class Plugin
     private const OPEN_LIST = 'taxebay_open_list';
     private const OPEN_LIST_SECONDS = 90;
 
+    /**
+     * 2.0 G4 (Stefan 27.12.): the service the buyer took, by order, kept from every read of the open sales, so the sales module
+     * can preset a sale's shipping method without asking eBay: `apply_filters(ORDER_SERVICE, '', $orderId)` → service code or ''.
+     */
+    public const ORDER_SERVICE = 'taxmod_ebay_order_service';
+
+    private const ORDER_SERVICES = 'taxebay_order_services';
+
+    /** The newest orders kept; older ones have long been shipped. */
+    private const ORDER_SERVICES_KEPT = 500;
+
     // D-1435 (2), (3): the work that waits on DHL, GLS or eBay runs in WP-Cron, never in a page view.
     private const REFRESH_HOOK = 'taxebay_refresh_tracking';
     private const REFRESH_QUEUE = 'taxebay_refresh_queue';
 
     /** @var list<string> process options for the modeller's filter taxmod_quiet_options */
     public const QUIET_OPTIONS = [OptionCallLedger::OPTION, Settings::LISTED_TODAY, Settings::STAGES, Settings::TRACKING, Settings::DISPUTES,
-        Settings::RESENDS, Settings::NOTES, AccountDeletionEndpoint::LOG, AccountDeletionEndpoint::PROBLEM, EbaySource::SALES_STARTED];
+        Settings::RESENDS, Settings::NOTES, AccountDeletionEndpoint::LOG, AccountDeletionEndpoint::PROBLEM, EbaySource::SALES_STARTED, self::ORDER_SERVICES];
     private const LABELS_HOOK = 'taxebay_fetch_labels';
     private const LABEL_FETCHES_PER_RUN = 10;
 
@@ -149,6 +160,9 @@ final class Plugin
         // INF-074, D-977: the sales module lists offers through these filters; the process stays there (D-1632).
         Listings::boot();
         OrderFees::boot();
+        add_filter(self::ORDER_SERVICE, static fn (mixed $previous, mixed $order = ''): mixed => is_string($previous) && $previous !== ''
+            ? $previous
+            : self::orderService(is_scalar($order) ? (string) $order : ''), 10, 2);
         // Public pages hide links to listings that ended (WP Usefull Blocks «UB eBay offers»).
         ItemStatus::boot();
 
@@ -1134,8 +1148,41 @@ final class Plugin
 
         $sales = self::shippingClient()->open($token ?? self::accessToken(), self::labelledSince(), $resends);
         set_transient(self::OPEN_LIST, ['for' => $for, 'sales' => $sales], self::OPEN_LIST_SECONDS);
+        self::keepServices($sales);
 
         return $sales;
+    }
+
+    /** 2.0 G4: the service code of an order read before, '' when none was. */
+    public static function orderService(string $orderId): string
+    {
+        $kept = get_option(self::ORDER_SERVICES, []);
+
+        return is_array($kept) && is_string($kept[$orderId] ?? null) ? $kept[$orderId] : '';
+    }
+
+    /**
+     * 2.0 G4: the open sales' service codes into the kept map — written only when one is new or changed, the newest
+     * ORDER_SERVICES_KEPT kept, never autoloaded.
+     *
+     * @param list<OpenShipment> $sales
+     */
+    public static function keepServices(array $sales): void
+    {
+        $kept = get_option(self::ORDER_SERVICES, []);
+        $kept = is_array($kept) ? $kept : [];
+        $new  = $kept;
+
+        foreach ($sales as $sale) {
+            if ($sale->orderId !== '' && $sale->service !== '' && ($new[$sale->orderId] ?? '') !== $sale->service) {
+                unset($new[$sale->orderId]);
+                $new[$sale->orderId] = $sale->service;
+            }
+        }
+
+        if ($new !== $kept) {
+            update_option(self::ORDER_SERVICES, array_slice($new, -self::ORDER_SERVICES_KEPT, null, true), false);
+        }
     }
 
     private static function forgetOpenList(): void
