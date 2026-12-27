@@ -74,6 +74,12 @@ through filters (`taxmod_ebay_listing_ready`, `_check`, `_prepare`, `_publish`, 
   v2 `combined_shipping_rules`: a flat rule «each additional amount» named «Taxmod Versandstaffel» and the promotional rule
   «maximum shipping cost per order»; an existing one is updated. Only on the click.
 
+## Shipping service by order (2.0 G4)
+
+Every read of the open sales keeps each order's shipping service (option `taxebay_order_services`, newest 500, not autoloaded,
+written only when one is new or changed). `taxmod_ebay_order_service` (order id) → that service code or '' — the sales module
+presets a sale's shipping method from it without asking eBay (Stefan 27.12.2026).
+
 ## License
 
 Copyright (C) 2026 Stefan Fambach (SteFam), https://www.fambach.net — [PolyForm Noncommercial 1.0.0](LICENSE.md).
