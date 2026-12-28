@@ -155,8 +155,14 @@ final class Plugin
         add_filter('taxmail_parsers', static fn (array $parsers): array => ($reader = self::mailReader()) === null ? $parsers : [...$parsers, $reader]);
         add_action('rest_api_init', AccountDeletionEndpoint::register(...));
         add_action('admin_menu', $plugin->registerShippingPage(...), 21);
-        // D-1258: the Warenausgang's overview opens with the process bar of the stages this module owns until wp_tax_log_sales takes them.
-        add_filter('taxmod_logistics_process_bar', self::processBar(...), 10, 2);
+        // Stefan 28.12.2026 («eBay-Versand raus»): the sales module's shipping steps own the process bar and carry this page's tools;
+        // the eBay shipping page stays reachable by its address but leaves the menu.
+        add_action(self::HANDED_OVER, $plugin->handedOver(...), 10, 2);
+        add_filter(self::STEP_ACTIONS, static fn (mixed $html, mixed $context = []): string => self::stepPart($html, $context, 'buttons'), 10, 2);
+        add_filter(self::STEP_DETAILS, static fn (mixed $html, mixed $context = []): string => self::stepPart($html, $context, 'details'), 10, 2);
+        add_filter(self::STEP_NOTICES, $plugin->stepNotices(...), 10, 2);
+        add_filter('taxmod_logistics_pages', static fn (mixed $pages): array => [...(is_array($pages) ? $pages : []), ['slug' => ShippingScreen::PAGE, 'area' => 'outbound', 'hidden' => true]]);
+        add_action('admin_enqueue_scripts', self::enqueueOnSteps(...));
         // INF-074, D-977: the sales module lists offers through these filters; the process stays there (D-1632).
         Listings::boot();
         OrderFees::boot();
@@ -509,6 +515,144 @@ final class Plugin
         }
 
         return StatusBar::process($steps, '', static fn (string $stage): string => ShippingScreen::address(['tab' => $stage]));
+    }
+
+    /** Stefan 28.12.2026: «Übergeben» in the sales module's step «Packen» (wp_tax_log_sales SalesService::HANDED_OVER). */
+    public const HANDED_OVER = 'taxmod_sales_handed_over';
+    /** The row buttons, row details and messages of the sales module's shipping steps (wp_tax_log_sales StagePage). */
+    public const STEP_ACTIONS = 'taxmod_sales_stage_actions';
+    public const STEP_DETAILS = 'taxmod_sales_stage_details';
+    public const STEP_NOTICES = 'taxmod_sales_stage_notices';
+    /** The shipping module's tracking numbers of the shipments bought for sales (wp_tax_shipping Plugin::NUMBERS_OF_SALES). */
+    public const NUMBERS_OF_SALES = 'taxmod_shipping_numbers_of_sales';
+    /** The sales module's shipping steps → this module's stages; their pages are `taxmod-wa-…` (StagePage::slug). */
+    private const STEP_STAGES = ['stage_sold' => Stages::OPEN, 'stage_provide' => Stages::OPEN, 'stage_pack' => Stages::PACKED, 'stage_transit' => Stages::SHIPPED, 'stage_delivered' => Stages::RECEIVED];
+    private const STEP_PAGES = 'taxmod-wa-';
+    /** The shipping module's carrier codes → eBay's (ShippingClient::CARRIERS). */
+    private const CARRIER_OF = ['dhl' => 'DHL', 'post' => 'DEUTSCHE_POST', 'hermes' => 'HERMES', 'dpd' => 'DPD', 'gls' => 'GLS', 'ups' => 'UPS'];
+
+    /** @var array{open: list<OpenShipment>, labels: array<string, string>}|null eBay's open sales once per page; [] when eBay did not answer */
+    private static ?array $stepData = null;
+
+    /**
+     * One part of an eBay sale's row in a shipping step — its buttons or its details (ShippingScreen::stepParts); any other sale,
+     * or eBay not answering, leaves the given markup. One call to eBay per page, kept OPEN_LIST_SECONDS.
+     */
+    private static function stepPart(mixed $html, mixed $context, string $part): string
+    {
+        $html  = is_string($html) ? $html : '';
+        $order = is_array($context) && strtolower((string) ($context['platform'] ?? '')) === 'ebay' ? trim((string) ($context['number'] ?? '')) : '';
+        $stage = self::STEP_STAGES[is_array($context) ? (string) ($context['stage'] ?? '') : ''] ?? null;
+
+        if ($order === '' || $stage === null || ! current_user_can(self::SHIP_RIGHT)) {
+            return $html;
+        }
+
+        if (self::$stepData === null) {
+            try {
+                $open = self::openList();
+                self::$stepData = ['open' => $open, 'labels' => self::labelsByOrder($open, self::dhlLabels())];
+            } catch (EbayApiException | SecretDoesNotOpen) {
+                self::$stepData = ['open' => [], 'labels' => []];
+            }
+        }
+
+        foreach (Parcels::of(self::$stepData['open']) as $parcel) {
+            if (in_array($order, array_map(static fn (OpenShipment $sale): string => $sale->orderId, $parcel), true)) {
+                $parts = (new ShippingScreen())->stepParts($parcel, self::seller(), $stage, self::$stepData['labels'][$parcel[0]->orderId] ?? '', Settings::resends(),
+                    Settings::notes(), has_filter(self::LOSS_LOTS) && in_array($stage, Resends::FROM, true));
+
+                return $part === 'buttons' ? trim($html . ' ' . $parts['buttons']) : $html . $parts['note'] . $parts['details'];
+            }
+        }
+
+        return $html;
+    }
+
+    /** The messages of this module's acts (reported shipped, failed) above the shipping step they were done in. */
+    public function stepNotices(mixed $html, mixed $step = ''): string
+    {
+        $html = is_string($html) ? $html : '';
+
+        if (! current_user_can(self::SHIP_RIGHT)) {
+            return $html;
+        }
+
+        foreach ($this->takeNotices() as $notice) {
+            $html .= '<div class="notice ' . ($notice['ok'] ? 'notice-success' : 'notice-error') . ' inline"><p>' . esc_html($notice['text']) . '</p></div>';
+        }
+
+        return $html;
+    }
+
+    /**
+     * Stefan 28.12.2026: «Übergeben» tells eBay the parcel is on its way — the tracking number of the postage bought for the sale
+     * (Versand module) with its carrier. A sale with an eBay label eBay knows already; a sale without a number gets a message, and
+     * «Mark shipped» stays in its row under «Unterwegs».
+     *
+     * @param mixed $ids   the sales' record ids
+     * @param mixed $sales list of ['sale' => id, 'number' => order number, 'platform' => name]
+     */
+    public function handedOver(mixed $ids, mixed $sales = []): void
+    {
+        $byOrder = [];
+
+        foreach (is_array($sales) ? $sales : [] as $sale) {
+            if (is_array($sale) && strtolower((string) ($sale['platform'] ?? '')) === 'ebay' && trim((string) ($sale['number'] ?? '')) !== '') {
+                $byOrder[trim((string) $sale['number'])] = (int) ($sale['sale'] ?? 0);
+            }
+        }
+
+        if ($byOrder === []) {
+            return;
+        }
+
+        try {
+            $open    = self::openSales(array_keys($byOrder));
+            $numbers = (array) apply_filters(self::NUMBERS_OF_SALES, [], array_values(array_filter($byOrder)));
+            $token   = null;
+            $client  = null;
+
+            foreach ($open as $sale) {
+                $bought  = $numbers[$byOrder[$sale->orderId] ?? 0] ?? null;
+                $number  = is_array($bought) ? (string) (((array) ($bought['numbers'] ?? []))[0] ?? '') : '';
+                $carrier = is_array($bought) ? (self::CARRIER_OF[strtolower((string) ($bought['carrier'] ?? ''))] ?? '') : '';
+
+                if ($sale->labelled || $sale->tracking !== '') {
+                    Settings::saveStage([$sale->orderId], Stages::SHIPPED, time());
+                    continue;
+                }
+
+                if ($number === '' || $carrier === '') {
+                    /* translators: %s: eBay order number */
+                    $this->notice(false, sprintf(__('%s: no tracking number of a bought postage — report it to eBay in the row («Mark shipped»).', 'taxebay'), $sale->orderId));
+                    continue;
+                }
+
+                $token ??= self::accessToken();
+                $client ??= self::shippingClient();
+                $client->markShipped($token, $sale->orderId, $sale->items, $carrier, (string) preg_replace('/[^A-Za-z0-9]/', '', $number), gmdate('Y-m-d\TH:i:s.000\Z'));
+                Settings::saveStage([$sale->orderId], Stages::SHIPPED, time());
+                self::forgetOpenList();
+                /* translators: %s: eBay order number */
+                $this->notice(true, sprintf(__('%s reported as shipped.', 'taxebay'), $sale->orderId));
+            }
+        } catch (EbayApiException | SecretDoesNotOpen $failure) {
+            /* translators: %s: the error message */
+            $this->notice(false, sprintf(__('eBay was not told of the handover: %s', 'taxebay'), $failure->getMessage()));
+        }
+    }
+
+    /** The insert, 62 mm label and «Send again» scripts on the sales module's shipping steps too. */
+    private static function enqueueOnSteps(): void
+    {
+        $page   = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+        $module = isset($_GET['module']) ? sanitize_key(wp_unslash($_GET['module'])) : '';
+
+        if ($page === 'taxmod-lager-modul' && str_starts_with($module, self::STEP_PAGES) && current_user_can(self::SHIP_RIGHT)) {
+            self::enqueueLabelPrint();
+            self::enqueueLossLots();
+        }
     }
 
     /** The Etiketten module's script for 62 mm postage, attached by its handle only (D-1507). */
