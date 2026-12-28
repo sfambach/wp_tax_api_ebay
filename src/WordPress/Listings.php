@@ -24,7 +24,9 @@ use TaxEbay\Core\Listing\ShippingPolicyMaker;
  * - `taxmod_ebay_listing_end` (`['offer_id']`) → true: the listing ends, the offer stays;
  * - `taxmod_ebay_listing_delete` (`['offer_id', 'record']`) → true: a prepared offer taken back (D-1611);
  * - `taxmod_ebay_listing_quantity` (`['offer_id', 'record', 'quantity']`) → true: the quantity on offer (Shop S2, after a sale
- *   on another channel); at 0 the sales module ends the listing instead.
+ *   on another channel); at 0 the sales module ends the listing instead;
+ * - `taxmod_ebay_seller_items` → the address of his other offers on ebay.de (seller from the connection), '' when not connected
+ *   (Stefan 28.12.: «Link zu meinen anderen Angeboten»).
  *
  * Shop S2: the module registers itself as the channel «ebay» in the sales module's `taxmod_sales_channels` — an array, so it
  * needs no class of that module (modular, Stefan 06.12.).
@@ -43,6 +45,7 @@ final class Listings
     public const SERVICES = 'taxmod_ebay_shipping_services';
     public const CHANNELS = 'taxmod_sales_channels';
     public const PREFIX = 'taxmod_ebay_listing_';
+    public const SELLER_ITEMS = 'taxmod_ebay_seller_items';
 
     /** D-978: listing is for administrators only — the right to configure Taxmod (D-1585), as the eBay connection itself. */
     public const RIGHT = \Taxmod\WordPress\Rights::CONFIGURE;
@@ -72,6 +75,8 @@ final class Listings
 
             return Plugin::shippingServices(true);
         }), 10, 1);
+        add_filter(self::SELLER_ITEMS, static fn (mixed $previous): mixed => is_string($previous) && $previous !== '' ? $previous
+            : ListingText::sellerItems((string) (Settings::connection()['username'] ?? '')), 10, 1);
         add_filter(self::READY, static fn (mixed $previous): mixed => is_string($previous) ? $previous : self::notReady(), 10, 1);
         add_filter(self::CHECK, static fn (mixed $previous, mixed $args): mixed => is_array($previous) ? $previous
             : ListingText::offending(is_array($args) ? (string) ($args['text'] ?? '') : ''), 10, 2);

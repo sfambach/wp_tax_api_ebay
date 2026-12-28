@@ -122,6 +122,20 @@ final class ListingTest extends TestCase
         self::assertNotSame([], ListingText::offending('github.com/necroware'));
     }
 
+    public function testALinkToEbayItselfIsAllowedAndClickable(): void
+    {
+        $text = 'Schau in [meine anderen Angebote](https://www.ebay.de/sch/i.html?_ssn=sfa_1&x=2).';
+
+        self::assertSame([], ListingText::offending($text));
+        self::assertSame('<p>Schau in <a href="https://www.ebay.de/sch/i.html?_ssn=sfa_1&amp;x=2">meine anderen Angebote</a>.</p>', ListingText::html($text));
+        self::assertNotSame([], ListingText::offending('[hier](https://www.fambach.net/x)'));
+        self::assertNotSame([], ListingText::offending('[hier](http://www.ebay.de/x)'));
+        self::assertNotSame([], ListingText::offending('[hier](https://ebay.de.evil.com/x)'));
+        self::assertSame('<p>[a](https://www.fambach.net/x)</p>', ListingText::html('[a](https://www.fambach.net/x)'));
+        self::assertSame('https://www.ebay.de/sch/i.html?_ssn=a%20b', ListingText::sellerItems(' a b '));
+        self::assertSame('', ListingText::sellerItems(''));
+    }
+
     public function testTextBecomesSmallEscapedHtml(): void
     {
         self::assertSame('<p><strong>Kopf</strong><br>Zeile &lt;b&gt;</p><ul><li>a</li><li>b</li></ul>', ListingText::html("**Kopf**\nZeile <b>\n\n- a\n- b"));
