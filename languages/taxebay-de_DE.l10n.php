@@ -246,5 +246,7 @@ return [
         'No order named.' => 'Keine Bestellung angegeben.',
         'Note on %s taken off.' => 'Notiz an %s entfernt.',
         'Note on %s saved.' => 'Notiz an %s gespeichert.',
+        '%s: no tracking number of a bought postage — report it to eBay in the row («Mark shipped»).' => '%s: keine Sendungsnummer eines gekauften Portos – in der Zeile an eBay melden («Als versendet melden»).',
+        'eBay was not told of the handover: %s' => 'eBay wurde die Übergabe nicht gemeldet: %s',
     ],
 ];

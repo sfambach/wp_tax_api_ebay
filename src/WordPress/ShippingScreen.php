@@ -318,17 +318,7 @@ final class ShippingScreen
                     )) . '</small>' : '')),
         ];
 
-        $buttons = '';
-
-        if ($early) {
-            $buttons .= ListPage::iconButton('media-text', __('Print insert', 'taxebay'), self::insertUrl($orders), attributes: ['target' => '_blank', 'data-taxebay-insert' => '']) . ' ';
-        }
-
-        // D-1507: the 62 mm print is the Etiketten module's; without it the button is left out.
-        if ($early && $labelled && wp_script_is(Plugin::LABEL62, 'registered')) {
-            $buttons .= ListPage::iconButton('printer', __('Print label 62 mm', 'taxebay'), action: 'taxebay-label',
-                attributes: ['data-taxebay-link' => self::reference($ids, $seller), 'data-taxebay-input' => $key . '-label', 'data-taxebay-orders' => $orders]) . ' ';
-        }
+        $buttons = self::printButtons($ids, $seller, $early, $labelled);
 
         $back = Stages::previous($stage);
         $next = Stages::next($stage);
@@ -353,6 +343,59 @@ final class ShippingScreen
         }
 
         return ListPage::row(self::BULK_FORM, $orders, $cells, $buttons, $this->details($parcel, $ids, $orders, $key, $early, $labelled, $paid, $labelLink, $stage));
+    }
+
+    /**
+     * «Print insert» and, with an eBay label, «Print label 62 mm» while the parcel is not out yet.
+     *
+     * @param list<string> $ids
+     */
+    private static function printButtons(array $ids, string $seller, bool $early, bool $labelled): string
+    {
+        $orders  = implode(',', $ids);
+        $buttons = '';
+
+        if ($early) {
+            $buttons .= ListPage::iconButton('media-text', __('Print insert', 'taxebay'), self::insertUrl($orders), attributes: ['target' => '_blank', 'data-taxebay-insert' => '']) . ' ';
+        }
+
+        // D-1507: the 62 mm print is the Etiketten module's; without it the button is left out.
+        if ($early && $labelled && wp_script_is(Plugin::LABEL62, 'registered')) {
+            $buttons .= ListPage::iconButton('printer', __('Print label 62 mm', 'taxebay'), action: 'taxebay-label',
+                attributes: ['data-taxebay-link' => self::reference($ids, $seller), 'data-taxebay-input' => 'taxebay-' . md5($orders) . '-label', 'data-taxebay-orders' => $orders]) . ' ';
+        }
+
+        return $buttons;
+    }
+
+    /**
+     * Stefan 28.12.2026 («eBay-Versand raus»): the parcel's own buttons and tools in a row of the sales module's shipping steps —
+     * insert, 62 mm label, note, «Mark shipped», send again, the links to eBay — the same as on this page, without its stage
+     * buttons: the step there moves the sale.
+     *
+     * @param non-empty-list<OpenShipment> $parcel
+     * @param array<string, list<array<string, mixed>>> $resends
+     * @param array<string, array{text: string, at: int, who: string}> $notes
+     * @return array{buttons: string, details: string, note: string} escaped HTML
+     */
+    public function stepParts(array $parcel, string $seller, string $stage, string $labelLink, array $resends, array $notes, bool $stockLots): array
+    {
+        $this->resends   = $resends;
+        $this->notes     = $notes;
+        $this->stockLots = $stockLots;
+        $ids      = array_map(static fn (OpenShipment $sale): string => $sale->orderId, $parcel);
+        $orders   = implode(',', $ids);
+        $key      = 'taxebay-' . md5($orders);
+        $paid     = array_reduce($parcel, static fn (bool $all, OpenShipment $sale): bool => $all && $sale->paid, true);
+        $labelled = array_reduce($parcel, static fn (bool $all, OpenShipment $sale): bool => $all && $sale->labelled, true);
+        $early    = in_array($stage, [Stages::OPEN, Stages::PACKED], true);
+        $this->guides = $early ? self::guidesOf($ids) : [];
+
+        return [
+            'buttons' => self::printButtons($ids, $seller, $early, $labelled) . $this->noteButton($ids, $orders, $key),
+            'details' => $this->details($parcel, $ids, $orders, $key, $early, $labelled, $paid, $labelLink, $stage),
+            'note'    => $this->noteLine($ids) . $this->resendNote($ids),
+        ];
     }
 
     /**
@@ -393,7 +436,10 @@ final class ShippingScreen
                 . ($labelLink === '' ? ' <small>' . esc_html__('no label matched yet — pick one or paste the link', 'taxebay') . '</small>' : ' <small>' . esc_html__('found in DHL\'s mail (recipient matches)', 'taxebay') . '</small>') . '</p>';
         }
 
-        if ($early && ! $labelled) {
+        // Stefan 28.12.2026: a parcel handed over without a number eBay heard of keeps «Mark shipped» under «Unterwegs».
+        $unreported = $stage === Stages::SHIPPED && array_filter($parcel, static fn (OpenShipment $sale): bool => $sale->tracking !== '') === [];
+
+        if (($early || $unreported) && ! $labelled) {
             $tools .= '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"' . ListPage::confirm(
                 /* translators: %s: eBay order numbers */
                 sprintf(__('Report %s as shipped to eBay? The buyer is notified.', 'taxebay'), implode(', ', $ids))
