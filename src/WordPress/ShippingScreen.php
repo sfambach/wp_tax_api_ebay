@@ -410,11 +410,12 @@ final class ShippingScreen
         $lines = [];
 
         foreach ($parcel as $sale) {
-            $lines[] = esc_html(trim($sale->orderId . ' · ' . $sale->service . ' · ' . ($sale->total === null ? '' : $sale->total . ' ' . $sale->currency)
+            // Prüftor D-1881: the service by its eBay name and the amount as money, not eBay's code and raw number.
+            $lines[] = esc_html(trim($sale->orderId . ' · ' . Plugin::serviceName($sale->service) . ' · ' . ($sale->total === null ? '' : ListPage::money((float) $sale->total, $sale->currency))
                 . ($sale->refunded === null ? '' : ' (' . sprintf(
                     /* translators: %s: amount with currency */
                     __('%s refunded', 'taxebay'),
-                    $sale->refunded . ' ' . $sale->currency
+                    ListPage::money((float) $sale->refunded, $sale->currency)
                 ) . ')'), ' ·'));
         }
 
