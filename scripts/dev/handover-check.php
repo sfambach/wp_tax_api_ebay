@@ -36,6 +36,14 @@ if (! defined(Plugin::class . '::HANDED_OVER')) {
     exit(1);
 }
 
+if (! Plugin::salesHasSteps()) {
+    $pages = (array) apply_filters('taxmod_logistics_pages', []);
+    $check('without the sales module\'s steps (< ' . Plugin::MIN_SALES_STEPS . ') the eBay shipping page stays in the menu',
+        array_filter($pages, static fn (mixed $page): bool => is_array($page) && ($page['slug'] ?? '') === 'taxebay-shipping') === [] && ! has_action(Plugin::HANDED_OVER));
+    echo $bad === 0 ? "handover-check: all OK (sales module without steps)\n" : "handover-check: {$bad} FAIL\n";
+    exit($bad === 0 ? 0 : 1);
+}
+
 $admins = get_users(['role' => 'administrator', 'number' => 1, 'fields' => 'ID']);
 wp_set_current_user((int) ($admins[0] ?? 1));
 // The right for this run only, never written to the user.

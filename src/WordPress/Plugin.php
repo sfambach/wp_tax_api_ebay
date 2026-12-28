@@ -157,12 +157,18 @@ final class Plugin
         add_action('admin_menu', $plugin->registerShippingPage(...), 21);
         // Stefan 28.12.2026 («eBay-Versand raus»): the sales module's shipping steps own the process bar and carry this page's tools;
         // the eBay shipping page stays reachable by its address but leaves the menu.
-        add_action(self::HANDED_OVER, $plugin->handedOver(...), 10, 2);
-        add_filter(self::STEP_ACTIONS, static fn (mixed $html, mixed $context = []): string => self::stepPart($html, $context, 'buttons'), 10, 2);
-        add_filter(self::STEP_DETAILS, static fn (mixed $html, mixed $context = []): string => self::stepPart($html, $context, 'details'), 10, 2);
-        add_filter(self::STEP_NOTICES, $plugin->stepNotices(...), 10, 2);
-        add_filter('taxmod_logistics_pages', static fn (mixed $pages): array => [...(is_array($pages) ? $pages : []), ['slug' => ShippingScreen::PAGE, 'area' => 'outbound', 'hidden' => true]]);
-        add_action('admin_enqueue_scripts', self::enqueueOnSteps(...));
+        // Prüftor D-1881 (D-1422): only with a sales module that has the steps; an older one keeps the page and its process bar.
+        if (self::salesHasSteps()) {
+            add_action(self::HANDED_OVER, $plugin->handedOver(...), 10, 2);
+            add_filter(self::STEP_ACTIONS, static fn (mixed $html, mixed $context = []): string => self::stepPart($html, $context, 'buttons'), 10, 2);
+            add_filter(self::STEP_DETAILS, static fn (mixed $html, mixed $context = []): string => self::stepPart($html, $context, 'details'), 10, 2);
+            add_filter(self::STEP_NOTICES, $plugin->stepNotices(...), 10, 2);
+            add_filter('taxmod_logistics_pages', static fn (mixed $pages): array => [...(is_array($pages) ? $pages : []), ['slug' => ShippingScreen::PAGE, 'area' => 'outbound', 'hidden' => true]]);
+            add_action('admin_enqueue_scripts', self::enqueueOnSteps(...));
+        } else {
+            // D-1258: the Warenausgang's overview opens with the process bar of this module's stages.
+            add_filter('taxmod_logistics_process_bar', self::processBar(...), 10, 2);
+        }
         // INF-074, D-977: the sales module lists offers through these filters; the process stays there (D-1632).
         Listings::boot();
         OrderFees::boot();
@@ -528,6 +534,14 @@ final class Plugin
     /** The sales module's shipping steps → this module's stages; their pages are `taxmod-wa-…` (StagePage::slug). */
     private const STEP_STAGES = ['stage_sold' => Stages::OPEN, 'stage_provide' => Stages::OPEN, 'stage_pack' => Stages::PACKED, 'stage_transit' => Stages::SHIPPED, 'stage_delivered' => Stages::RECEIVED];
     private const STEP_PAGES = 'taxmod-wa-';
+    /** The first sales module with the shipping steps' filters and «Übergeben» naming platform and order (D-1881). */
+    public const MIN_SALES_STEPS = '1.9.7';
+
+    /** Asked by version, not by loading the sales module's classes (D-1422). */
+    public static function salesHasSteps(): bool
+    {
+        return defined('TAXMOD_SALES_VERSION') && version_compare((string) constant('TAXMOD_SALES_VERSION'), self::MIN_SALES_STEPS, '>=');
+    }
     /** The shipping module's carrier codes → eBay's (ShippingClient::CARRIERS). */
     private const CARRIER_OF = ['dhl' => 'DHL', 'post' => 'DEUTSCHE_POST', 'hermes' => 'HERMES', 'dpd' => 'DPD', 'gls' => 'GLS', 'ups' => 'UPS'];
 
@@ -609,7 +623,7 @@ final class Plugin
 
         try {
             $open    = self::openSales(array_keys($byOrder));
-            $numbers = (array) apply_filters(self::NUMBERS_OF_SALES, [], array_values(array_filter($byOrder)));
+            $numbers = self::numbersOfSales(array_values(array_filter($byOrder)));
             $token   = null;
             $client  = null;
 
@@ -640,6 +654,24 @@ final class Plugin
         } catch (EbayApiException | SecretDoesNotOpen $failure) {
             /* translators: %s: the error message */
             $this->notice(false, sprintf(__('eBay was not told of the handover: %s', 'taxebay'), $failure->getMessage()));
+        }
+    }
+
+    /**
+     * The shipping module's numbers by sale; a shipping module that cannot read its shipments (roles not set) answers none,
+     * so «Übergeben» still goes through and the sale keeps «Mark shipped».
+     *
+     * @param list<int> $saleIds
+     * @return array<int|string, mixed>
+     */
+    private static function numbersOfSales(array $saleIds): array
+    {
+        try {
+            return (array) apply_filters(self::NUMBERS_OF_SALES, [], $saleIds);
+        } catch (\Throwable $failure) {
+            error_log('taxebay handover: ' . $failure::class . ': ' . $failure->getMessage());
+
+            return [];
         }
     }
 
