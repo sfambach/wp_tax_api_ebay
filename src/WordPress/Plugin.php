@@ -384,6 +384,15 @@ final class Plugin
         return $services;
     }
 
+    /** A service's eBay name from the kept list only — a page never asks eBay for it; unknown, the code stays. */
+    public static function serviceName(string $code): string
+    {
+        $kept = get_transient(self::SERVICES_CACHE);
+        $name = is_array($kept) && is_array($kept[$code] ?? null) ? trim((string) ($kept[$code]['name'] ?? '')) : '';
+
+        return $name !== '' ? $name : $code;
+    }
+
     public function handleCheck(): void
     {
         $this->keysOrBack('taxebay_check');
