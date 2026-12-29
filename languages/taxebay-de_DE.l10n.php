@@ -7,6 +7,7 @@ return [
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
         'All' => 'Alle',
+        'eBay did not answer: %s. The eBay buttons are missing in this view.' => 'eBay hat nicht geantwortet: %s. Die eBay-Knöpfe fehlen in dieser Ansicht.',
         'eBay: reading fees is for administrators.' => 'eBay: Gebühren lesen dürfen nur Administratoren.',
         'pcs' => 'Stück',
         '%d parcel'                                                                      => '%d Paket' . "\0" . '%d Pakete',

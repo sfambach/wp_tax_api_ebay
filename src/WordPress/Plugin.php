@@ -571,16 +571,7 @@ final class Plugin
             return $html;
         }
 
-        if (self::$stepData === null) {
-            try {
-                $open = self::openList();
-                self::$stepData = ['open' => $open, 'labels' => self::labelsByOrder($open, self::dhlLabels())];
-            } catch (EbayApiException | SecretDoesNotOpen) {
-                self::$stepData = ['open' => [], 'labels' => []];
-            }
-        }
-
-        foreach (Parcels::of(self::$stepData['open']) as $parcel) {
+        foreach (Parcels::of(self::stepData()['open']) as $parcel) {
             if (in_array($order, array_map(static fn (OpenShipment $sale): string => $sale->orderId, $parcel), true)) {
                 $parts = (new ShippingScreen())->stepParts($parcel, self::seller(), $stage, self::$stepData['labels'][$parcel[0]->orderId] ?? '', Settings::resends(),
                     Settings::notes(), has_filter(self::LOSS_LOTS) && in_array($stage, Resends::FROM, true));
@@ -592,13 +583,50 @@ final class Plugin
         return $html;
     }
 
-    /** The messages of this module's acts (reported shipped, failed) above the shipping step they were done in. */
+    /** @var string|null why eBay's open sales could not be read for the shipping steps (null: read, or not asked yet) */
+    private static ?string $stepFailure = null;
+
+    /**
+     * eBay's open sales and their labels, read once per page for the shipping steps; when eBay does not answer or the key does
+     * not open, none — and the reason is kept for stepNotices().
+     *
+     * @return array{open: list<OpenShipment>, labels: array<string, string>}
+     */
+    private static function stepData(): array
+    {
+        if (self::$stepData === null) {
+            try {
+                $open = self::openList();
+                self::$stepData = ['open' => $open, 'labels' => self::labelsByOrder($open, self::dhlLabels())];
+            } catch (EbayApiException | SecretDoesNotOpen $failure) {
+                self::$stepData    = ['open' => [], 'labels' => []];
+                self::$stepFailure = $failure->getMessage();
+            }
+        }
+
+        return self::$stepData;
+    }
+
+    /**
+     * The messages of this module's acts (reported shipped, failed) above the shipping step they were done in — and, once, that
+     * eBay did not answer, so the eBay buttons of its rows are missing (design night check 29.12.: before, they were missing silently).
+     */
     public function stepNotices(mixed $html, mixed $step = ''): string
     {
         $html = is_string($html) ? $html : '';
 
         if (! current_user_can(self::SHIP_RIGHT)) {
             return $html;
+        }
+
+        // The notices stand above the rows, so the step asks eBay here — the one read per page the rows use too.
+        if (is_string($step) && isset(self::STEP_STAGES[$step])) {
+            self::stepData();
+        }
+
+        if (self::$stepFailure !== null) {
+            /* translators: %s: eBay's error message */
+            $html .= '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('eBay did not answer: %s. The eBay buttons are missing in this view.', 'taxebay'), rtrim(self::$stepFailure, '. '))) . '</p></div>';
         }
 
         foreach ($this->takeNotices() as $notice) {
