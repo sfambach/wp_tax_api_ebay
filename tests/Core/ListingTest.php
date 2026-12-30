@@ -43,6 +43,43 @@ final class ListingTest extends TestCase
         self::assertStringNotContainsString('publish', implode(' ', array_map(static fn ($r) => $r->url, $http->sent)));
     }
 
+    public function testASystemErrorOnTheItemIsTriedOnceMore(): void
+    {
+        $error  = '{"errors":[{"errorId":25001,"message":"Ein Systemfehler ist aufgetreten. Interner Core Inventory Service-Fehler"}]}';
+        $http   = new ScriptedTransport([new HttpResponse(500, $error), new HttpResponse(204, ''), new HttpResponse(404, ''), new HttpResponse(201, '{"offerId":"9001"}')]);
+        $client = new InventoryClient(Environment::Production, $http, static function (): void {
+        });
+
+        self::assertSame('9001', $client->prepare('tok', self::listing(), 'taxmod', '1234', self::POLICIES));
+        self::assertSame('PUT', $http->sent[1]->method);
+        self::assertStringEndsWith('/inventory_item/taxmod-4711', $http->sent[1]->url);
+    }
+
+    public function testASecondSystemErrorNamesEbaysDetails(): void
+    {
+        $error  = '{"errors":[{"errorId":25001,"message":"System error","longMessage":"Internal error","parameters":[{"name":"text","value":"imageUrls"}]}]}';
+        $client = new InventoryClient(Environment::Production, new ScriptedTransport([new HttpResponse(500, $error), new HttpResponse(500, $error)]), static function (): void {
+        });
+
+        $this->expectException(EbayApiException::class);
+        $this->expectExceptionMessage('Writing the item taxmod-4711: HTTP 500 System error (eBay 25001; Internal error; text imageUrls)');
+        $client->prepare('tok', self::listing(), 'taxmod', '1234', self::POLICIES);
+    }
+
+    public function testASystemErrorOnPublishIsNotRepeated(): void
+    {
+        $http   = new ScriptedTransport([new HttpResponse(500, '{"errors":[{"errorId":25001,"message":"x"}]}')]);
+        $client = new InventoryClient(Environment::Production, $http, static function (): void {
+        });
+
+        try {
+            $client->publish('tok', '77');
+            self::fail('expected a refusal');
+        } catch (EbayApiException) {
+            self::assertCount(1, $http->sent);
+        }
+    }
+
     public function testPrepareUpdatesTheOfferOfTheSameRecord(): void
     {
         $http   = new ScriptedTransport([new HttpResponse(204, ''), new HttpResponse(200, '{"offers":[{"offerId":"77"}]}'), new HttpResponse(204, '')]);
