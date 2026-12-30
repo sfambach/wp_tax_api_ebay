@@ -25,6 +25,8 @@ final class InventoryClient
     public function __construct(
         private readonly Environment $environment,
         private readonly HttpTransport $http,
+        /** Waits before the one retry; tests pass a no-op. */
+        private readonly ?\Closure $pause = null,
     ) {
     }
 
@@ -284,7 +286,16 @@ final class InventoryClient
             $headers['Content-Type'] = 'application/json';
         }
 
-        return $this->http->send(new HttpRequest($method, $this->environment->apiHost() . $path, $headers, $body === null ? '' : (string) json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
+        $request  = new HttpRequest($method, $this->environment->apiHost() . $path, $headers, $body === null ? '' : (string) json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $response = $this->http->send($request);
+
+        // eBay's 25001 «system error» (HTTP 5xx) is mostly passing: a repeatable call (PUT, GET, DELETE) is tried once more.
+        if ($response->status >= 500 && in_array($method, ['PUT', 'GET', 'DELETE'], true)) {
+            ($this->pause ?? static fn () => sleep(3))();
+            $response = $this->http->send($request);
+        }
+
+        return $response;
     }
 
     /**
