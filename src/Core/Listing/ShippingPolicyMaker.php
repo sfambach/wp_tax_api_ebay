@@ -175,6 +175,11 @@ final class ShippingPolicyMaker
             'categoryTypes'   => [['name' => 'ALL_EXCLUDING_MOTORS_VEHICLES']],
             'handlingTime'    => ['value' => max(0, $handlingDays), 'unit' => 'DAY'],
             'shippingOptions' => [['optionType' => 'DOMESTIC', 'costType' => 'FLAT_RATE', 'shippingServices' => $out]],
+            // A PUT replaces the whole policy: eBay refuses it when these are missing (20403 «Global shipping field is null»).
+            'globalShipping'  => false,
+            'localPickup'     => false,
+            'pickupDropOff'   => false,
+            'freightShipping' => false,
         ];
     }
 

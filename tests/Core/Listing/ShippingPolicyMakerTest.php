@@ -88,6 +88,11 @@ final class ShippingPolicyMakerTest extends TestCase
 
         self::assertSame('F3', (new ShippingPolicyMaker(Environment::Production, $http))->apply('tok', 'Taxmod: Großbrief', [self::SERVICES[0]])['id']);
         self::assertSame('PUT', $http->sent[2]->method);
+        $body = json_decode($http->sent[2]->body, true);
+        self::assertFalse($body['globalShipping']);
+        self::assertFalse($body['localPickup']);
+        self::assertFalse($body['pickupDropOff']);
+        self::assertFalse($body['freightShipping']);
     }
 
     public function testALongNameStaysUniqueWithin64(): void
