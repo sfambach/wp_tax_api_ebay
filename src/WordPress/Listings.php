@@ -25,6 +25,8 @@ use TaxEbay\Core\Listing\ShippingPolicyMaker;
  * - `taxmod_ebay_listing_delete` (`['offer_id', 'record']`) → true: a prepared offer taken back (D-1611);
  * - `taxmod_ebay_listing_quantity` (`['offer_id', 'record', 'quantity']`) → true: the quantity on offer (Shop S2, after a sale
  *   on another channel); at 0 the sales module ends the listing instead;
+ * - `taxmod_ebay_listing_migrate` (`['record', 'listing_id']`) → `['offer_id', 'listing_id']`: a listing he made by hand gets the SKU
+ *   `taxmod-<record>` and is taken over into the Inventory API (Stefan 02.01.2027); it keeps running;
  * - `taxmod_ebay_seller_items` → the address of his other offers on ebay.de (seller from the connection), '' when not connected
  *   (Stefan 28.12.: «Link zu meinen anderen Angeboten»).
  *
@@ -42,6 +44,7 @@ final class Listings
     public const END = 'taxmod_ebay_listing_end';
     public const DELETE = 'taxmod_ebay_listing_delete';
     public const QUANTITY = 'taxmod_ebay_listing_quantity';
+    public const MIGRATE = 'taxmod_ebay_listing_migrate';
     public const SERVICES = 'taxmod_ebay_shipping_services';
     public const CHANNELS = 'taxmod_sales_channels';
     public const PREFIX = 'taxmod_ebay_listing_';
@@ -81,6 +84,7 @@ final class Listings
         add_filter(self::CHECK, static fn (mixed $previous, mixed $args): mixed => is_array($previous) ? $previous
             : ListingText::offending(is_array($args) ? (string) ($args['text'] ?? '') : ''), 10, 2);
         add_filter(self::PREPARE, static fn (mixed $previous, mixed $args): mixed => $previous !== null ? $previous : self::safely(static fn (): array => self::prepare(is_array($args) ? $args : [])), 10, 2);
+        add_filter(self::MIGRATE, static fn (mixed $previous, mixed $args): mixed => $previous !== null ? $previous : self::safely(static fn (): array => self::migrate(is_array($args) ? $args : [])), 10, 2);
         add_filter(self::PUBLISH, static fn (mixed $previous, mixed $args): mixed => $previous !== null ? $previous : self::safely(static fn (): array => self::publish(is_array($args) ? $args : [])), 10, 2);
         add_filter(self::END, static fn (mixed $previous, mixed $args): mixed => $previous !== null ? $previous : self::safely(static function () use ($args): bool {
             self::client()->withdraw(Plugin::listingToken(), self::offerId($args));
@@ -170,6 +174,30 @@ final class Listings
 
         /** @var array{fulfillment: string, payment: string, return: string, domestic?: int} $policies */
         return ['offer_id' => $client->prepare($token, $listing, $location, $category, $policies), 'category' => $category];
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array{offer_id: string, listing_id: string}
+     */
+    private static function migrate(array $args): array
+    {
+        self::mayList();
+        $record  = (int) ($args['record'] ?? 0);
+        $listing = trim((string) ($args['listing_id'] ?? ''));
+
+        if ($record <= 0 || $listing === '') {
+            throw new EbayApiException(__('eBay: taking over needs the offer and the eBay item number.', 'taxebay'));
+        }
+
+        $token = Plugin::listingToken();
+        $keys  = Settings::appKeys() ?? throw new EbayApiException(__('The app keys are missing.', 'taxebay'));
+        // eBay migrates only listings on business policies; a private account gets them with the opt-in.
+        (new ShippingPolicyMaker($keys->environment, ApiTransport::budgeted()))->optIn($token);
+        (new \TaxEbay\Core\Listing\SkuReviser($keys->environment, ApiTransport::budgeted()))->setSku($token, $listing, 'taxmod-' . $record);
+        $taken = self::client()->migrate($token, $listing);
+
+        return ['offer_id' => $taken['offer_id'], 'listing_id' => $listing];
     }
 
     /** @param list<string> $gaps of {@see ListingGaps} */
