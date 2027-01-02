@@ -26,7 +26,7 @@ final class SkuReviser
     public function setSku(string $token, string $itemId, string $sku): void
     {
         if (preg_match('~^\d{9,15}$~', $itemId) !== 1) {
-            throw new EbayApiException('eBay: «' . $itemId . '» is no eBay item number.');
+            throw new EbayApiException('eBay: «' . $itemId . '» ist keine eBay-Artikelnummer.');
         }
 
         $body = '<?xml version="1.0" encoding="utf-8"?>'

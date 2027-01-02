@@ -47,4 +47,26 @@ final class MigrateTest extends TestCase
         $this->expectExceptionMessage('Item not found.');
         (new SkuReviser(Environment::Production, $http))->setSku('tok', '205896394161', 'taxmod-5');
     }
+
+    public function testNoOfferIsSaidInGerman(): void
+    {
+        $http = new ScriptedTransport([new HttpResponse(207, '{"responses":[{"statusCode":200,"listingId":"1","inventoryItems":[{"sku":"taxmod-5"}]}]}')]);
+
+        $this->expectExceptionMessage('Übernahme des Angebots 1: eBay hat kein Angebot genannt');
+        (new InventoryClient(Environment::Production, $http))->migrate('tok', '1');
+    }
+
+    public function testAnHttpRefusalOfTheTakeoverIsSaidInGerman(): void
+    {
+        $http = new ScriptedTransport([new HttpResponse(400, '{"errors":[{"errorId":25001,"message":"System error"}]}')]);
+
+        $this->expectExceptionMessage('Übernahme des Angebots 1');
+        (new InventoryClient(Environment::Production, $http))->migrate('tok', '1');
+    }
+
+    public function testAWrongItemNumberIsSaidInGerman(): void
+    {
+        $this->expectExceptionMessage('«12ab» ist keine eBay-Artikelnummer.');
+        (new SkuReviser(Environment::Production, new ScriptedTransport([])))->setSku('tok', '12ab', 'taxmod-5');
+    }
 }
