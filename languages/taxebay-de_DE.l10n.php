@@ -223,6 +223,7 @@ return [
         'eBay: listing needs new rights – press «Connect again» in the eBay settings.' => 'eBay: zum Einstellen braucht das Modul neue Rechte – in den eBay-Einstellungen «Erneut verbinden» drücken.',
         'eBay allows no addresses in an offer (D-1690): %s' => 'eBay erlaubt keine Adressen im Angebot (D-1690): %s',
         'eBay: an offer needs a record, a title and a price.' => 'eBay: ein Angebot braucht Satz, Titel und Preis.',
+        'eBay: taking over needs the offer and the eBay item number.' => 'eBay: zum Übernehmen braucht es das Angebot und die eBay-Artikelnummer.',
         'eBay suggested no category for this title: enter the category number at the offer.' => 'eBay schlägt für diesen Titel keine Kategorie vor: Kategorienummer am Angebot eintragen.',
         'Today\'s limit of %d new listings is reached (D-978); change it in the eBay settings.' => 'Die Tagesgrenze von %d neuen Angeboten ist erreicht (D-978); änderbar in den eBay-Einstellungen.',
         'Only administrators may list offers at eBay (D-978).' => 'Nur Administratoren dürfen Angebote bei eBay einstellen (D-978).',

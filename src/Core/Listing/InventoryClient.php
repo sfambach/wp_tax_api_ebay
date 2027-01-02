@@ -64,6 +64,27 @@ final class InventoryClient
         return $listing !== '' ? $listing : throw new EbayApiException('Listing the offer: eBay named no listing');
     }
 
+    /**
+     * Stefan 02.01.2027: a listing made by hand (with its SKU) becomes inventory item + offer; the listing keeps running.
+     *
+     * @return array{sku: string, offer_id: string}
+     */
+    public function migrate(string $token, string $listingId): array
+    {
+        $answer = $this->expect($this->send($token, 'POST', '/sell/inventory/v1/bulk_migrate_listing', ['requests' => [['listingId' => $listingId]]]), [200, 207], 'Taking over the listing ' . $listingId);
+        $one    = (array) ($answer['responses'][0] ?? []);
+        $item   = (array) ($one['inventoryItems'][0] ?? []);
+        $offer  = (string) ($item['offerId'] ?? '');
+
+        if ((int) ($one['statusCode'] ?? 0) !== 200 || $offer === '') {
+            $why = array_map(static fn (mixed $e): string => is_array($e) ? trim((string) ($e['longMessage'] ?? $e['message'] ?? '')) . (isset($e['errorId']) ? ' (' . $e['errorId'] . ')' : '') : '', (array) ($one['errors'] ?? []));
+
+            throw new EbayApiException('Taking over the listing ' . $listingId . ': ' . (implode(' | ', array_filter($why)) ?: 'eBay named no offer'));
+        }
+
+        return ['sku' => (string) ($item['sku'] ?? ''), 'offer_id' => $offer];
+    }
+
     /** Ends the listing; the offer stays, unpublished, and can be listed again. */
     public function withdraw(string $token, string $offerId): void
     {
