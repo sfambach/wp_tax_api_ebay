@@ -291,7 +291,8 @@ final class ShippingPolicyMaker
             'X-EBAY-C-MARKETPLACE-ID' => InventoryClient::MARKETPLACE,
         ];
 
-        if ($body !== null) {
+        // eBay refuses a POST without a media type even when it has no body (2005, e.g. publish, withdraw, opt_in).
+        if ($body !== null || $method === 'POST') {
             $headers['Content-Type'] = 'application/json';
         }
 
