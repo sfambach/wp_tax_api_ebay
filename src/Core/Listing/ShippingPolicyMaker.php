@@ -125,7 +125,13 @@ final class ShippingPolicyMaker
 
         $this->optIn($token);
         $body     = self::body($name, $services, $handlingDays);
-        $existing = $this->existing($token, $name);
+        $found    = $this->found($token, $name);
+        $existing = $found === null ? null : ((string) ($found['fulfillmentPolicyId'] ?? '') ?: null);
+
+        // eBay refuses a PUT that changes nothing (20403 «… identisch mit den im System hinterlegten»).
+        if ($existing !== null && self::sameTerms($found, $body)) {
+            return ['id' => $existing, 'done' => sprintf('«%s» unchanged', $name)];
+        }
 
         if ($existing !== null) {
             $this->expect($this->send($token, 'PUT', '/sell/account/v1/fulfillment_policy/' . rawurlencode($existing), $body), [200], 'Updating the shipping policy');
@@ -221,15 +227,54 @@ final class ShippingPolicyMaker
 
     private function existing(string $token, string $name, string $kind = 'fulfillment'): ?string
     {
+        $policy = $this->found($token, $name, $kind);
+
+        return $policy === null ? null : ((string) ($policy[$kind . 'PolicyId'] ?? '') ?: null);
+    }
+
+    /** @return array<string, mixed>|null the policy of that name as eBay keeps it */
+    private function found(string $token, string $name, string $kind = 'fulfillment'): ?array
+    {
         $answer = $this->expect($this->send($token, 'GET', '/sell/account/v1/' . $kind . '_policy?marketplace_id=' . InventoryClient::MARKETPLACE), [200], 'Reading the ' . $kind . ' policies');
 
         foreach ((array) ($answer[$kind . 'Policies'] ?? []) as $policy) {
-            if (mb_strtolower(trim((string) ($policy['name'] ?? ''))) === mb_strtolower(trim($name))) {
-                return (string) ($policy[$kind . 'PolicyId'] ?? '') ?: null;
+            if (is_array($policy) && mb_strtolower(trim((string) ($policy['name'] ?? ''))) === mb_strtolower(trim($name))) {
+                return $policy;
             }
         }
 
         return null;
+    }
+
+    /**
+     * Whether eBay's policy already holds what the body would write: handling time and the domestic services with their costs.
+     *
+     * @param array<string, mixed> $policy
+     * @param array<string, mixed> $body
+     */
+    public static function sameTerms(array $policy, array $body): bool
+    {
+        return self::terms($policy) === self::terms($body);
+    }
+
+    /** @return array{0: int, 1: list<string>} */
+    private static function terms(array $policy): array
+    {
+        $services = [];
+
+        foreach ((array) ($policy['shippingOptions'] ?? []) as $option) {
+            if (! is_array($option) || ($option['optionType'] ?? '') !== 'DOMESTIC') {
+                continue;
+            }
+
+            foreach ((array) ($option['shippingServices'] ?? []) as $service) {
+                $services[(int) ($service['sortOrder'] ?? 0)] = (string) ($service['shippingServiceCode'] ?? '') . '|' . number_format((float) ($service['shippingCost']['value'] ?? 0), 2, '.', '');
+            }
+        }
+
+        ksort($services);
+
+        return [(int) ($policy['handlingTime']['value'] ?? 0), array_values($services)];
     }
 
     public const PAYMENT_NAME = 'Taxmod: Zahlung über eBay';

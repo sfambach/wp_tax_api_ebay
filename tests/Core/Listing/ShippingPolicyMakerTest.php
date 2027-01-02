@@ -95,6 +95,21 @@ final class ShippingPolicyMakerTest extends TestCase
         self::assertFalse($body['freightShipping']);
     }
 
+    public function testAnUnchangedPolicyIsNotWrittenAgain(): void
+    {
+        $body   = ShippingPolicyMaker::body('Taxmod: Großbrief', [self::SERVICES[0]], 3);
+        $policy = ['fulfillmentPolicyId' => 'F3', 'name' => 'Taxmod: Großbrief'] + $body;
+        $http   = new ScriptedTransport([
+            new HttpResponse(200, '{"programs":[{"programType":"SELLING_POLICY_MANAGEMENT"}]}'),
+            new HttpResponse(200, (string) json_encode(['fulfillmentPolicies' => [$policy]])),
+        ]);
+
+        $answer = (new ShippingPolicyMaker(Environment::Production, $http))->apply('tok', 'Taxmod: Großbrief', [self::SERVICES[0]]);
+        self::assertSame('F3', $answer['id']);
+        self::assertCount(2, $http->sent);
+        self::assertFalse(ShippingPolicyMaker::sameTerms($policy, ShippingPolicyMaker::body('Taxmod: Großbrief', [['code' => self::SERVICES[0]['code'], 'carrier' => '', 'cost' => 9.99]], 3)));
+    }
+
     public function testALongNameStaysUniqueWithin64(): void
     {
         $name = ShippingPolicyMaker::nameFor(array_fill(0, 6, 'Deutsche Post Großbrief'));
