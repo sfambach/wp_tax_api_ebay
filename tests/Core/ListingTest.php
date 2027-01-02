@@ -100,6 +100,9 @@ final class ListingTest extends TestCase
         $client->withdraw('tok', '77');
         $client->delete('tok', '77', 'taxmod-4711');
         self::assertStringEndsWith('/offer/77/publish', $http->sent[0]->url);
+        self::assertSame('application/json', $http->sent[0]->headers['Content-Type'] ?? null);
+        self::assertSame('application/json', $http->sent[1]->headers['Content-Type'] ?? null);
+        self::assertArrayNotHasKey('Content-Type', $http->sent[2]->headers);
         self::assertStringEndsWith('/offer/77/withdraw', $http->sent[1]->url);
         self::assertSame('DELETE', $http->sent[2]->method);
         self::assertStringEndsWith('/inventory_item/taxmod-4711', $http->sent[3]->url);
