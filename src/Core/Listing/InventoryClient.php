@@ -71,7 +71,7 @@ final class InventoryClient
      */
     public function migrate(string $token, string $listingId): array
     {
-        $answer = $this->expect($this->send($token, 'POST', '/sell/inventory/v1/bulk_migrate_listing', ['requests' => [['listingId' => $listingId]]]), [200, 207], 'Taking over the listing ' . $listingId);
+        $answer = $this->expect($this->send($token, 'POST', '/sell/inventory/v1/bulk_migrate_listing', ['requests' => [['listingId' => $listingId]]]), [200, 207], 'Übernahme des Angebots ' . $listingId);
         $one    = (array) ($answer['responses'][0] ?? []);
         $item   = (array) ($one['inventoryItems'][0] ?? []);
         $offer  = (string) ($item['offerId'] ?? '');
@@ -79,7 +79,7 @@ final class InventoryClient
         if ((int) ($one['statusCode'] ?? 0) !== 200 || $offer === '') {
             $why = array_map(static fn (mixed $e): string => is_array($e) ? trim((string) ($e['longMessage'] ?? $e['message'] ?? '')) . (isset($e['errorId']) ? ' (' . $e['errorId'] . ')' : '') : '', (array) ($one['errors'] ?? []));
 
-            throw new EbayApiException('Taking over the listing ' . $listingId . ': ' . (implode(' | ', array_filter($why)) ?: 'eBay named no offer'));
+            throw new EbayApiException('Übernahme des Angebots ' . $listingId . ': ' . (implode(' | ', array_filter($why)) ?: 'eBay hat kein Angebot genannt'));
         }
 
         return ['sku' => (string) ($item['sku'] ?? ''), 'offer_id' => $offer];
